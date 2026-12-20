@@ -153,6 +153,7 @@ src/
     DeckController.ts         chaîne complète d'un deck + transport/jog/cue/loop/EQ/params
     FxChain.ts                rack d'effets par deck (Web Audio + 3 worklets FX)
     analysis.ts               décodage hors-ligne, pics waveform, BPM + beatgrid, tonalité (FFT)
+    decodeCache.ts            cache mémoire borné des buffers décodés (2 entrées mobile / 4 desktop)
   fx/fxDefs.ts                définition des 13 effets (4 paramètres p1..p4) et des 3 banques de pads (PAD_BANKS)
   state/store.ts              état Zustand + actions (aucune persistance)
   components/                 DJApp, TopBar, Deck, Waveform, JogWheel, Mixer, Crossfader,
@@ -187,6 +188,23 @@ Bus casque → mix CUE/MASTER → volume casque → pan → sortie
 Tous les changements de paramètres sont lissés (`setTargetAtTime`, fondus d'enveloppe dans les worklets)
 pour éviter les clics. Les morceaux décodés ne sont pas dupliqués : un seul buffer vit dans le worklet du
 deck, les fichiers restent des `File` légers dans la file ; le buffer est libéré au déchargement.
+L'import décode une seule fois à la fréquence du contexte audio (`analyzeAudioFile` renvoie le buffer),
+qui est placé dans un cache mémoire borné (`decodeCache.ts`) puis consommé une seule fois par le deck
+(`takeDecoded`), sans ré-encodage ni copie supplémentaire.
+
+### Performances et chauffe mobile
+- **Décodage unique** : le morceau est décodé à la fréquence de sortie du `AudioContext` (44,1 kHz en général)
+  pendant l'analyse ; le deck réutilise ce buffer au lieu de redécoder le fichier.
+- **Analyse allégée** : mixage mono décimé à 22,05 kHz pour BPM/tonalité, 90 s max pour le BPM,
+  96 trames FFT pour la tonalité (tables précalculées).
+- **Chaînes FX dynamiques** : nœuds wet, délais, convolver et LFO débranchés quand l'effet est inactif
+  (reconnexion différée ~130 ms pour éviter les clics) ; le filtre LP/HP est débranché au repos.
+- **Auto-Tune en veille** : quand l'effet est désactivé, le worklet copie l'entrée sans traitement
+  (détection YIN et pitch-shift à l'arrêt).
+- **Rendu UI économe** : composants `memo` + sélecteurs Zustand ciblés, waveforms pré-rendues sur un
+  canvas hors écran, rAF limité (~30 i/s) et arrêté sans lecture, VU-mètres throttlés (30–33 ms) avec
+  extinction complète au silence, `devicePixelRatio` plafonné à 2.
+- **Worklet source** : n'émet plus qu'un seul message `pos` à l'arrêt silencieux.
 
 ### Choix DSP notables
 - **Master Tempo** : WSOLA (recherche de corrélation grossière + fine, trames 1024/recouvrement 512,
@@ -213,6 +231,7 @@ deck, les fichiers restent des `File` légers dans la file ; le buffer est libé
 | **Veille / onglet** | Les navigateurs mobiles peuvent suspendre le contexte audio en arrière-plan. | Réactivation au retour au premier plan (`visibilitychange` → `resume`) et au geste suivant. |
 | **Master Tempo extrême** | Au-delà de ±100 % ou très lent, WSOLA n'est plus utilisé (lecture directe). | Mention dans l'aide ; plage normale ±6/10/16 % entièrement en WSOLA. |
 | **Multi-effets de boucle** | Un seul Beat Repeat / Roll / Loop Roll audible par deck à la fois. | Priorité Beat Repeat > Roll > Loop Roll, indiqué dans l'aide. |
+| **Chauffe mobile** | Un traitement audio temps réel + rendu d'interface consomment de l'énergie ; la charge dépend du téléphone et des effets actifs. | Optimisations listées ci-dessus : FX/filtre débranchés au repos, Auto-Tune en veille, cache de décodage, UI throttlée. |
 
 ---
 

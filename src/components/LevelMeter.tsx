@@ -32,39 +32,65 @@ export function LevelMeter({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const smoothRef = useRef({ l: 0, r: 0, peakL: 0, peakR: 0, peakHoldL: 0, peakHoldR: 0 });
   const dimsRef = useRef({ w: width, h: height });
+  const lastDrawRef = useRef(0);
+  const idleRef = useRef(false);
   dimsRef.current = { w: width, h: height };
 
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return;
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = dimsRef.current.w;
     const h = dimsRef.current.h;
     cv.width = Math.max(1, Math.round(w * dpr));
     cv.height = Math.max(1, Math.round(h * dpr));
   }, [width, height]);
 
-  useRaf(() => {
+  useRaf((now) => {
+    if (now - lastDrawRef.current < 33) return;
+    lastDrawRef.current = now;
     const cv = canvasRef.current;
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = dimsRef.current.w;
     const h = dimsRef.current.h;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
 
     const levels = getLevels();
     const sm = smoothRef.current;
     const targetL = dbToNorm(Math.max(levels.rmsL, levels.peakL * 0.5));
     const targetR = dbToNorm(Math.max(levels.rmsR, levels.peakR * 0.5));
-    sm.l = targetL > sm.l ? targetL : sm.l * 0.9 + targetL * 0.1;
-    sm.r = targetR > sm.r ? targetR : sm.r * 0.9 + targetR * 0.1;
+    sm.l = targetL > sm.l ? targetL : sm.l * 0.86 + targetL * 0.14;
+    sm.r = targetR > sm.r ? targetR : sm.r * 0.86 + targetR * 0.14;
     const pkL = dbToNorm(levels.peakL);
     const pkR = dbToNorm(levels.peakR);
-    sm.peakHoldL = pkL > sm.peakHoldL ? pkL : Math.max(0, sm.peakHoldL - 0.006);
-    sm.peakHoldR = pkR > sm.peakHoldR ? pkR : Math.max(0, sm.peakHoldR - 0.006);
+    sm.peakHoldL = pkL > sm.peakHoldL ? pkL : Math.max(0, sm.peakHoldL - 0.012);
+    sm.peakHoldR = pkR > sm.peakHoldR ? pkR : Math.max(0, sm.peakHoldR - 0.012);
+
+    // Silence complet et barres retombées : on arrête de redessiner jusqu'au prochain signal.
+    const silentNow =
+      levels.rmsL < 1e-5 &&
+      levels.rmsR < 1e-5 &&
+      levels.peakL < 1e-5 &&
+      levels.peakR < 1e-5 &&
+      sm.l < 0.002 &&
+      sm.r < 0.002 &&
+      sm.peakHoldL < 0.001 &&
+      sm.peakHoldR < 0.001;
+    if (silentNow) {
+      if (idleRef.current) return;
+      idleRef.current = true;
+      sm.l = 0;
+      sm.r = 0;
+      sm.peakHoldL = 0;
+      sm.peakHoldR = 0;
+      ctx.clearRect(0, 0, w, h);
+      return;
+    }
+    idleRef.current = false;
+    ctx.clearRect(0, 0, w, h);
 
     const gap = 2;
     const isVert = orientation === 'vertical';

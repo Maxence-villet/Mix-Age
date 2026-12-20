@@ -16,7 +16,7 @@ const RING_MASK = RING_SIZE - 1;
 const DEC = Math.max(1, Math.round(sampleRate / 12000));
 const DEC_SR = sampleRate / DEC;
 const DET_LEN = 1024;
-const DET_HOP = 128;
+const DET_HOP = 256;
 const DET_W = 256;
 const TAU_MIN = Math.max(2, Math.floor(DEC_SR / 1000)); // f0 max ~1000 Hz
 const TAU_MAX = Math.min(Math.ceil(DEC_SR / 65), DET_LEN - DET_W - 4);
@@ -50,6 +50,9 @@ class AutoTuneProcessor extends AudioWorkletProcessor {
     this.wet = 0;
     this.wetK = 1 - Math.exp(-1 / (0.008 * sampleRate));
     this.ratioK = 1 - Math.exp(-1 / (0.015 * sampleRate));
+    // Table de sinus pour les gains equal-power (évite 2 Math.sin par échantillon)
+    this.sinTable = new Float32Array(1025);
+    for (let i = 0; i <= 1024; i++) this.sinTable[i] = Math.sin((Math.PI * i) / 1024);
 
     // Détection
     this.detBuf = new Float32Array(DET_LEN);
@@ -231,6 +234,29 @@ class AutoTuneProcessor extends AudioWorkletProcessor {
     const n = outL.length;
     if (!outL) return true;
 
+    // Veille complète quand l'effet est désactivé (et fondu terminé) : simple copie.
+    // Le ring est quand même alimenté pour être prêt au prochain réveil.
+    if (!this.enabled && this.wet < 0.0005) {
+      const ringL = this.ringL;
+      const ringR = this.ringR;
+      let w = this.wIdx;
+      for (let i = 0; i < n; i++) {
+        const l = inL ? inL[i] : 0;
+        const r = inR ? inR[i] : 0;
+        w = (w + 1) & RING_MASK;
+        ringL[w] = l;
+        ringR[w] = r;
+        outL[i] = l;
+        outR[i] = r;
+      }
+      this.wIdx = w;
+      this.wet = 0;
+      this.appliedRatio = 1;
+      this.ratio = 1;
+      this.targetRatio = 1;
+      return true;
+    }
+
     const wetTarget = this.enabled ? 1 : 0;
     const ringL = this.ringL;
     const ringR = this.ringR;
@@ -238,6 +264,7 @@ class AutoTuneProcessor extends AudioWorkletProcessor {
     const wK = this.wetK;
     const rK = this.ratioK;
     const DECN = DEC;
+    const sinTbl = this.sinTable;
 
     for (let i = 0; i < n; i++) {
       const l = inL ? inL[i] : 0;

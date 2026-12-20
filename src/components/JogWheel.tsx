@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { DECK_COLORS, HOT_CUE_COLORS, frac } from '../types';
 import type { DeckId, JogMode } from '../types';
@@ -30,20 +30,30 @@ function polar(r: number, deg: number): { x: number; y: number } {
  *  - Mode VINYL : toucher arrête le plateau (comme une platine vinyle), glisser scratche.
  *  - Mode CDJ : en lecture = pitch bend ; à l'arrêt = recherche dans le morceau.
  */
-export function JogWheel({ deckId }: { deckId: DeckId }) {
-  const deck = useAppStore((s) => s.decks[deckId]);
+export const JogWheel = memo(function JogWheel({ deckId }: { deckId: DeckId }) {
   const track = useAppStore((s) => s.tracks.find((t) => t.id === s.decks[deckId].trackId) ?? null);
+  const jogMode = useAppStore((s) => s.decks[deckId].jogMode);
+  const playing = useAppStore((s) => s.decks[deckId].playing);
+  const loading = useAppStore((s) => s.decks[deckId].loading);
+  const loop = useAppStore((s) => s.decks[deckId].loop);
+  const hotCues = useAppStore((s) => s.decks[deckId].hotCues);
+  const cuePoint = useAppStore((s) => s.decks[deckId].cuePoint);
   const setJogMode = useAppStore((s) => s.setJogMode);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const platterRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<SVGCircleElement | null>(null);
+  const lastRafRef = useRef(0);
+  const lastRotRef = useRef(-1e9);
+  const lastProgRef = useRef(-1);
   const touchRef = useRef<TouchState | null>(null);
   const [touched, setTouched] = useState(false);
   const accent = DECK_COLORS[deckId];
   const duration = track?.duration ?? 0;
 
-  // Rotation visuelle du plateau + anneau de progression
-  useRaf(() => {
+  // Rotation visuelle du plateau + anneau de progression (throttlé ~30 i/s, écritures seulement si changement)
+  useRaf((now) => {
+    if (now - lastRafRef.current < 32) return;
+    lastRafRef.current = now;
     let pos = 0;
     try {
       const engine = getEngine();
@@ -56,16 +66,23 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
     }
     if (platterRef.current) {
       // ~0.6 tour/s à vitesse nominale (comme un vinyle 33 tours)
-      platterRef.current.style.transform = `rotate(${(pos * 216).toFixed(2)}deg)`;
+      const deg = Math.round(pos * 216 * 10) / 10;
+      if (deg !== lastRotRef.current) {
+        lastRotRef.current = deg;
+        platterRef.current.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      }
     }
     if (progressRef.current) {
       const fracPos = duration > 0 ? Math.max(0, Math.min(1, pos / duration)) : 0;
-      progressRef.current.style.strokeDashoffset = String(CIRC * (1 - fracPos));
+      if (Math.abs(fracPos - lastProgRef.current) > 0.00005) {
+        lastProgRef.current = fracPos;
+        progressRef.current.style.strokeDashoffset = String(CIRC * (1 - fracPos));
+      }
     }
-  });
+  }, !!track);
 
   const handleDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!track || deck.loading) return;
+    if (!track || loading) return;
     e.preventDefault();
     const el = e.currentTarget;
     try {
@@ -160,14 +177,14 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
     ticks.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, key: i });
   }
 
-  const cueFrac = duration > 0 ? frac(deck.cuePoint / duration) : 0;
+  const cueFrac = duration > 0 ? frac(cuePoint / duration) : 0;
   const cuePos = polar(42, cueFrac * 360);
 
   return (
     <div className="jog-column">
       <div
         ref={rootRef}
-        className={`jog ${touched ? 'touched' : ''} ${deck.playing ? 'playing' : ''} ${deck.jogMode} ${
+        className={`jog ${touched ? 'touched' : ''} ${playing ? 'playing' : ''} ${jogMode} ${
           !track ? 'empty' : ''
         }`}
         onPointerDown={handleDown}
@@ -198,24 +215,24 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
             strokeDashoffset={CIRC}
             transform="rotate(-90 50 50)"
           />
-          {duration > 0 && deck.loop?.active && (
+          {duration > 0 && loop?.active && (
             <>
               <circle
-                cx={polar(42, frac(deck.loop.start / duration) * 360).x}
-                cy={polar(42, frac(deck.loop.start / duration) * 360).y}
+                cx={polar(42, frac(loop.start / duration) * 360).x}
+                cy={polar(42, frac(loop.start / duration) * 360).y}
                 r="1.7"
                 fill="#2f7bff"
               />
               <circle
-                cx={polar(42, frac(deck.loop.end / duration) * 360).x}
-                cy={polar(42, frac(deck.loop.end / duration) * 360).y}
+                cx={polar(42, frac(loop.end / duration) * 360).x}
+                cy={polar(42, frac(loop.end / duration) * 360).y}
                 r="1.7"
                 fill="#2f7bff"
               />
             </>
           )}
           {duration > 0 &&
-            deck.hotCues.map((t, idx) =>
+            hotCues.map((t, idx) =>
               t == null ? null : (
                 <circle
                   key={idx}
@@ -231,14 +248,14 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
           {duration > 0 && <circle cx={cuePos.x} cy={cuePos.y} r="2.1" fill="#ffffff" />}
         </svg>
         <div className="jog-center">
-          <div className="jog-center-mode">{deck.jogMode === 'vinyl' ? 'VINYL' : 'CDJ'}</div>
-          <div className="jog-center-state">{touched ? 'SCRATCH' : deck.playing ? 'PLAY' : 'PAUSE'}</div>
+          <div className="jog-center-mode">{jogMode === 'vinyl' ? 'VINYL' : 'CDJ'}</div>
+          <div className="jog-center-state">{touched ? 'SCRATCH' : playing ? 'PLAY' : 'PAUSE'}</div>
           <div className="jog-center-hint">
             {!track
               ? 'NO TRACK'
-              : deck.jogMode === 'vinyl'
+              : jogMode === 'vinyl'
                 ? 'Glisser = scratch'
-                : deck.playing
+                : playing
                   ? 'Glisser = bend'
                   : 'Glisser = recherche'}
           </div>
@@ -247,7 +264,7 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
       <div className="jog-modes">
         <button
           type="button"
-          className={`chip ${deck.jogMode === 'vinyl' ? 'active' : ''}`}
+          className={`chip ${jogMode === 'vinyl' ? 'active' : ''}`}
           onClick={() => setJogMode(deckId, 'vinyl')}
           title="Mode Vinyl : toucher le plateau arrête/scratch le morceau"
         >
@@ -255,7 +272,7 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
         </button>
         <button
           type="button"
-          className={`chip ${deck.jogMode === 'cdj' ? 'active' : ''}`}
+          className={`chip ${jogMode === 'cdj' ? 'active' : ''}`}
           onClick={() => setJogMode(deckId, 'cdj')}
           title="Mode CDJ : pitch bend en lecture, recherche à l'arrêt"
         >
@@ -264,4 +281,4 @@ export function JogWheel({ deckId }: { deckId: DeckId }) {
       </div>
     </div>
   );
-}
+});

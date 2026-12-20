@@ -1,9 +1,11 @@
+import { memo } from 'react';
 import { useAppStore } from '../state/store';
 import { Fader } from './Fader';
 import { Knob } from './Knob';
 
-export function Crossfader() {
-  const master = useAppStore((s) => s.master);
+export const Crossfader = memo(function Crossfader() {
+  const crossfader = useAppStore((s) => s.master.crossfader);
+  const curve = useAppStore((s) => s.master.curve);
   const setCrossfader = useAppStore((s) => s.setCrossfader);
   const setCrossfaderCurve = useAppStore((s) => s.setCrossfaderCurve);
   const cutCrossfader = useAppStore((s) => s.cutCrossfader);
@@ -13,7 +15,7 @@ export function Crossfader() {
       <div className="section-head">
         <span className="section-label">CROSSFADER</span>
         <Knob
-          value={master.curve}
+          value={curve}
           min={0}
           max={1}
           defaultValue={0.35}
@@ -28,7 +30,7 @@ export function Crossfader() {
       <div className="crossfader-main">
         <button
           type="button"
-          className={`cut-btn cut-a ${master.crossfader <= 0.01 ? 'active' : ''}`}
+          className={`cut-btn cut-a ${crossfader <= 0.01 ? 'active' : ''}`}
           onClick={() => cutCrossfader('A')}
           title="Cut rapide : renvoie tout sur le deck A"
         >
@@ -37,7 +39,7 @@ export function Crossfader() {
         <div className="crossfader-track">
           <span className="xf-label xf-a">A</span>
           <Fader
-            value={master.crossfader}
+            value={crossfader}
             onChange={setCrossfader}
             orientation="horizontal"
             defaultValue={0.5}
@@ -50,7 +52,7 @@ export function Crossfader() {
         </div>
         <button
           type="button"
-          className={`cut-btn cut-b ${master.crossfader >= 0.99 ? 'active' : ''}`}
+          className={`cut-btn cut-b ${crossfader >= 0.99 ? 'active' : ''}`}
           onClick={() => cutCrossfader('B')}
           title="Cut rapide : renvoie tout sur le deck B"
         >
@@ -64,4 +66,4 @@ export function Crossfader() {
       </div>
     </div>
   );
-}
+});

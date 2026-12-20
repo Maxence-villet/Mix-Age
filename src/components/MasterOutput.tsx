@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 import { useAppStore } from '../state/store';
 import { getEngine } from '../audio/engine';
 import { useRaf } from '../hooks';
@@ -9,8 +9,9 @@ import { Fader } from './Fader';
  * Sortie master : VU-mètre stéréo, LED de clipping, volume master, mute.
  * En mode compact (barre supérieure) : uniquement VU horizontal + dB + clip + mute.
  */
-export function MasterOutput({ compact = false }: { compact?: boolean }) {
-  const master = useAppStore((s) => s.master);
+export const MasterOutput = memo(function MasterOutput({ compact = false }: { compact?: boolean }) {
+  const volume = useAppStore((s) => s.master.volume);
+  const muted = useAppStore((s) => s.master.muted);
   const setMasterVolume = useAppStore((s) => s.setMasterVolume);
   const toggleMasterMute = useAppStore((s) => s.toggleMasterMute);
   const dbRef = useRef<HTMLSpanElement | null>(null);
@@ -43,7 +44,7 @@ export function MasterOutput({ compact = false }: { compact?: boolean }) {
         <span className="clip-led" ref={clipRef} title="Écrêtage / saturation (clipping)" />
         <button
           type="button"
-          className={`chip tiny ${master.muted ? 'danger active' : ''}`}
+          className={`chip tiny ${muted ? 'danger active' : ''}`}
           onClick={toggleMasterMute}
           title="Couper le son master (MUTE)"
         >
@@ -66,14 +67,14 @@ export function MasterOutput({ compact = false }: { compact?: boolean }) {
         </div>
         <div className="master-fader-wrap">
           <Fader
-            value={master.volume}
+            value={volume}
             onChange={setMasterVolume}
             color="#39ff88"
             defaultValue={0.8}
             ariaLabel="Volume master"
             className="master-fader"
           />
-          <div className="channel-vol-label">{Math.round(master.volume * 100)}%</div>
+          <div className="channel-vol-label">{Math.round(volume * 100)}%</div>
         </div>
       </div>
       <div className="master-readouts">
@@ -87,12 +88,12 @@ export function MasterOutput({ compact = false }: { compact?: boolean }) {
       </div>
       <button
         type="button"
-        className={`btn mute-btn ${master.muted ? 'active danger' : ''}`}
+        className={`btn mute-btn ${muted ? 'active danger' : ''}`}
         onClick={toggleMasterMute}
         title="Couper le son master"
       >
-        {master.muted ? 'MUET' : 'MUTE'}
+        {muted ? 'MUET' : 'MUTE'}
       </button>
     </div>
   );
-}
+});

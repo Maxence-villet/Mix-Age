@@ -76,8 +76,13 @@ export class DeckController {
   private splitter: ChannelSplitterNode;
   private analyserL: AnalyserNode;
   private analyserR: AnalyserNode;
-  private meterL = new Float32Array(1024);
-  private meterR = new Float32Array(1024);
+  private meterL = new Float32Array(512);
+  private meterR = new Float32Array(512);
+  private levelCache: DeckLevels = { peakL: 0, peakR: 0, rmsL: 0, rmsR: 0, clip: false };
+  private levelCacheAt = 0;
+  private filterValue = 0;
+  private filterBiquadOn = true;
+  private filterOffTimer: number | null = null;
   private xfGain: GainNode;
 
   // État transport / lecture
@@ -207,10 +212,10 @@ export class DeckController {
 
     this.splitter = ctx.createChannelSplitter(2);
     this.analyserL = ctx.createAnalyser();
-    this.analyserL.fftSize = 1024;
+    this.analyserL.fftSize = 512;
     this.analyserL.smoothingTimeConstant = 0.3;
     this.analyserR = ctx.createAnalyser();
-    this.analyserR.fftSize = 1024;
+    this.analyserR.fftSize = 512;
     this.analyserR.smoothingTimeConstant = 0.3;
 
     this.xfGain = ctx.createGain();
@@ -297,7 +302,7 @@ export class DeckController {
   // Chargement
   // ---------------------------------------------------------------------------
 
-  async loadFile(file: File): Promise<number> {
+  async loadFile(file: File, predecoded?: AudioBuffer | null): Promise<number> {
     const token = ++this.loadToken;
     this.playing = false;
     this.cuePreview = false;
@@ -309,10 +314,16 @@ export class DeckController {
     this.source.port.postMessage({ type: 'setJog', active: false, rate: 0 });
     this.source.port.postMessage({ type: 'pause' });
 
-    const raw = await file.arrayBuffer();
-    if (token !== this.loadToken) throw new Error('Chargement remplacé.');
-    const buf = await this.ctx.decodeAudioData(raw);
-    if (token !== this.loadToken) throw new Error('Chargement remplacé.');
+    let buf: AudioBuffer;
+    if (predecoded && predecoded.length > 0 && Math.abs(predecoded.sampleRate - this.ctx.sampleRate) < 1) {
+      // Tampon déjà décodé à l'import : aucun décodage supplémentaire.
+      buf = predecoded;
+    } else {
+      const raw = await file.arrayBuffer();
+      if (token !== this.loadToken) throw new Error('Chargement remplacé.');
+      buf = await this.ctx.decodeAudioData(raw);
+      if (token !== this.loadToken) throw new Error('Chargement remplacé.');
+    }
 
     const len = buf.length;
     if (len === 0) throw new Error('Fichier audio vide.');
@@ -606,12 +617,38 @@ export class DeckController {
 
   setFilter(knob: number): void {
     const v = clamp(knob, -1, 1);
+    this.filterValue = v;
     const now = this.ctx.currentTime;
     const a = Math.abs(v);
     if (a < 0.004) {
       this.filterWet.gain.setTargetAtTime(0, now, 0.015);
       this.filterDry.gain.setTargetAtTime(1, now, 0.015);
+      // Débranche le biquad après le fondu : aucun calcul de filtre tant que le filtre est au repos.
+      if (this.filterBiquadOn && this.filterOffTimer === null) {
+        this.filterOffTimer = window.setTimeout(() => {
+          this.filterOffTimer = null;
+          if (Math.abs(this.filterValue) >= 0.004 || !this.filterBiquadOn) return;
+          try {
+            this.filterBiquad.disconnect(this.filterWet);
+          } catch {
+            /* ignore */
+          }
+          this.filterBiquadOn = false;
+        }, 130);
+      }
       return;
+    }
+    if (this.filterOffTimer !== null) {
+      window.clearTimeout(this.filterOffTimer);
+      this.filterOffTimer = null;
+    }
+    if (!this.filterBiquadOn) {
+      try {
+        this.filterBiquad.connect(this.filterWet);
+      } catch {
+        /* ignore */
+      }
+      this.filterBiquadOn = true;
     }
     if (v < 0) {
       // Low-pass : de 20 kHz (v→0⁻) à 200 Hz (v = -1)
@@ -641,6 +678,12 @@ export class DeckController {
 
   setAutoTune(state: AutoTuneState): void {
     this.autoTuneState = { ...state };
+    if (!state.enabled) {
+      // Reflète immédiatement l'état dans l'UI (le worklet se met en veille sans message).
+      this.autoTuneInfo = { ...this.autoTuneInfo, enabled: false, f0: 0, confidence: 0, cents: 0, ratio: 1, targetMidi: null };
+    } else {
+      this.autoTuneInfo = { ...this.autoTuneInfo, enabled: true };
+    }
     this.autoTuneNode.port.postMessage({
       type: 'config',
       enabled: state.enabled,
@@ -660,13 +703,16 @@ export class DeckController {
   // ---------------------------------------------------------------------------
 
   getLevels(): DeckLevels {
+    const now = performance.now();
+    if (now - this.levelCacheAt < 30) return this.levelCache;
     this.analyserL.getFloatTimeDomainData(this.meterL);
     this.analyserR.getFloatTimeDomainData(this.meterR);
     let peakL = 0;
     let peakR = 0;
     let sumL = 0;
     let sumR = 0;
-    for (let i = 0; i < this.meterL.length; i++) {
+    const n = this.meterL.length;
+    for (let i = 0; i < n; i++) {
       const l = this.meterL[i];
       const r = this.meterR[i];
       const al = l < 0 ? -l : l;
@@ -676,18 +722,20 @@ export class DeckController {
       sumL += l * l;
       sumR += r * r;
     }
-    const n = this.meterL.length;
-    return {
+    this.levelCacheAt = now;
+    this.levelCache = {
       peakL,
       peakR,
       rmsL: Math.sqrt(sumL / n),
       rmsR: Math.sqrt(sumR / n),
       clip: peakL > 0.985 || peakR > 0.985,
     };
+    return this.levelCache;
   }
 
   dispose(): void {
     try {
+      if (this.filterOffTimer !== null) window.clearTimeout(this.filterOffTimer);
       this.source.port.removeEventListener('message', this.handleWorkletMessage);
       this.autoTuneNode.port.removeEventListener('message', this.handleAutoTuneMessage);
       this.fx.dispose();

@@ -16,6 +16,8 @@ export interface AnalysisResult {
   firstBeat: number;
   musicalKey: string;
   keyConfidence: number;
+  /** Tampon décodé (réutilisable tel quel pour le chargement sur un deck). */
+  audioBuffer: AudioBuffer;
 }
 
 const ANALYSIS_SR = 22050;
@@ -123,7 +125,7 @@ async function detectBpm(mono: Float32Array, sr: number): Promise<BpmResult> {
   const win = 1024;
   const hop = 512;
   const hopSec = hop / sr;
-  const maxAnalyze = 150; // secondes analysées
+  const maxAnalyze = 90; // secondes analysées (suffisant pour un BPM stable)
   const startTime = duration > 180 ? Math.min(duration * 0.12, 30) : 0;
   const startSample = Math.floor(startTime * sr);
   const endSample = Math.min(mono.length, startSample + Math.floor(maxAnalyze * sr));
@@ -157,7 +159,7 @@ async function detectBpm(mono: Float32Array, sr: number): Promise<BpmResult> {
       prevMag[b] = mag;
     }
     flux[f] = s / BINS;
-    if ((f & 127) === 0) await yieldToUI();
+    if ((f & 255) === 0) await yieldToUI();
   }
 
   // Enveloppe d'onsets : retrait de la moyenne locale
@@ -315,8 +317,15 @@ async function detectKey(mono: Float32Array, sr: number): Promise<{ musicalKey: 
   const minBin = Math.max(2, Math.floor(65 / binHz));
   const maxBin = Math.min(n / 2 - 1, Math.ceil(2000 / binHz));
 
-  // Analyse jusqu'à 75 s réparties dans le morceau
-  const maxFrames = 240;
+  // Table précalculée bin → classe de hauteur (évite un log2 par bin et par trame)
+  const binPc = new Int8Array(maxBin + 1);
+  for (let b = minBin; b <= maxBin; b++) {
+    const midi = 69 + 12 * Math.log2((b * binHz) / 440);
+    binPc[b] = ((Math.round(midi) % 12) + 12) % 12;
+  }
+
+  // Analyse jusqu'à 75 s réparties dans le morceau (96 trames suffisent pour le chroma)
+  const maxFrames = 96;
   const usableStart = Math.floor(mono.length * 0.1);
   const usableEnd = Math.max(usableStart + n, Math.floor(mono.length * 0.9));
   const step = Math.max(n, Math.floor((usableEnd - usableStart) / maxFrames));
@@ -328,14 +337,12 @@ async function detectKey(mono: Float32Array, sr: number): Promise<{ musicalKey: 
     }
     fft.transform(re, im);
     for (let b = minBin; b <= maxBin; b++) {
-      const mag = Math.sqrt(re[b] * re[b] + im[b] * im[b]);
-      if (mag <= 0) continue;
-      const freq = b * binHz;
-      const midi = 69 + 12 * Math.log2(freq / 440);
-      const pc = ((Math.round(midi) % 12) + 12) % 12;
-      chroma[pc] += mag * mag;
+      // mag² = re² + im² (pas de sqrt nécessaire pour le chroma)
+      const mag2 = re[b] * re[b] + im[b] * im[b];
+      if (mag2 <= 0) continue;
+      chroma[binPc[b]] += mag2;
     }
-    if ((count & 15) === 0) await yieldToUI();
+    if ((count & 23) === 0) await yieldToUI();
   }
 
   const total = chroma.reduce((a, b) => a + b, 0);
@@ -364,7 +371,7 @@ async function detectKey(mono: Float32Array, sr: number): Promise<{ musicalKey: 
   return { musicalKey: best.key, confidence: conf };
 }
 
-export async function analyzeAudioFile(file: File): Promise<AnalysisResult> {
+export async function analyzeAudioFile(file: File, targetSampleRate = 44100): Promise<AnalysisResult> {
   const OAC: typeof OfflineAudioContext =
     window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
   if (!OAC) {
@@ -372,9 +379,12 @@ export async function analyzeAudioFile(file: File): Promise<AnalysisResult> {
   }
 
   const raw = await file.arrayBuffer();
+  // On décode directement à la fréquence du contexte de lecture : le tampon
+  // pourra être réutilisé tel quel par le deck sans second décodage.
+  const srTarget = Math.max(8000, Math.min(96000, Math.round(targetSampleRate || 44100)));
   let audioBuf: AudioBuffer | null = null;
   try {
-    const ctx = new OAC(2, 1, ANALYSIS_SR);
+    const ctx = new OAC(2, 1, srTarget);
     audioBuf = await ctx.decodeAudioData(raw);
   } catch {
     try {
@@ -388,21 +398,45 @@ export async function analyzeAudioFile(file: File): Promise<AnalysisResult> {
     throw new Error('Fichier audio vide ou illisible.');
   }
 
-  const sr = audioBuf.sampleRate;
+  // Mixage mono + décimation vers 22,05 kHz par moyenne de blocs (anti-aliasing simple).
+  const srcSr = audioBuf.sampleRate;
   const len = audioBuf.length;
-  const mono = new Float32Array(len);
+  const ratio = srcSr / ANALYSIS_SR;
+  const monoLen = Math.max(1, Math.floor(len / ratio));
+  const mono = new Float32Array(monoLen);
   const ch0 = audioBuf.getChannelData(0);
-  if (audioBuf.numberOfChannels > 1) {
-    const ch1 = audioBuf.getChannelData(1);
-    for (let i = 0; i < len; i++) mono[i] = (ch0[i] + ch1[i]) * 0.5;
+  const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : null;
+  if (ratio > 1.05) {
+    if (ch1) {
+      for (let o = 0; o < monoLen; o++) {
+        const s0 = Math.floor(o * ratio);
+        let s1 = Math.min(len, Math.floor((o + 1) * ratio));
+        if (s1 <= s0) s1 = Math.min(len, s0 + 1);
+        let sum = 0;
+        for (let j = s0; j < s1; j++) sum += ch0[j] + ch1[j];
+        mono[o] = sum / (2 * (s1 - s0));
+      }
+    } else {
+      for (let o = 0; o < monoLen; o++) {
+        const s0 = Math.floor(o * ratio);
+        let s1 = Math.min(len, Math.floor((o + 1) * ratio));
+        if (s1 <= s0) s1 = Math.min(len, s0 + 1);
+        let sum = 0;
+        for (let j = s0; j < s1; j++) sum += ch0[j];
+        mono[o] = sum / (s1 - s0);
+      }
+    }
+  } else if (ch1) {
+    const n = Math.min(len, monoLen);
+    for (let i = 0; i < n; i++) mono[i] = (ch0[i] + ch1[i]) * 0.5;
   } else {
-    mono.set(ch0);
+    mono.set(ch0.subarray(0, Math.min(len, monoLen)));
   }
   await yieldToUI();
 
   const peaks = computePeaks(mono, PEAK_COUNT);
-  const bpmRes = await detectBpm(mono, sr);
-  const keyRes = await detectKey(mono, sr);
+  const bpmRes = await detectBpm(mono, ANALYSIS_SR);
+  const keyRes = await detectKey(mono, ANALYSIS_SR);
 
   return {
     duration: audioBuf.duration,
@@ -413,5 +447,6 @@ export async function analyzeAudioFile(file: File): Promise<AnalysisResult> {
     firstBeat: bpmRes.firstBeat,
     musicalKey: keyRes.musicalKey,
     keyConfidence: keyRes.confidence,
+    audioBuffer: audioBuf,
   };
 }

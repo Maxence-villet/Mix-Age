@@ -36,12 +36,10 @@ function NudgeButton({ deckId, dir }: { deckId: 'A' | 'B'; dir: -1 | 1 }) {
  * Comparaison des tempos, indicateur de décalage rythmique (phase) et nudge manuel.
  */
 export function BeatSyncPanel() {
-  const decks = useAppStore((s) => s.decks);
-  const tracks = useAppStore((s) => s.tracks);
-  const tA = tracks.find((t) => t.id === decks.A.trackId) ?? null;
-  const tB = tracks.find((t) => t.id === decks.B.trackId) ?? null;
-  const bpmA = decks.A.effectiveBpm;
-  const bpmB = decks.B.effectiveBpm;
+  const bpmA = useAppStore((s) => s.decks.A.effectiveBpm);
+  const bpmB = useAppStore((s) => s.decks.B.effectiveBpm);
+  const syncA = useAppStore((s) => s.decks.A.sync);
+  const syncB = useAppStore((s) => s.decks.B.sync);
 
   const needleRef = useRef<HTMLDivElement | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
@@ -104,7 +102,7 @@ export function BeatSyncPanel() {
             A
           </span>
           <span className="bs-value">{formatBpmValue(bpmA)}</span>
-          <span className="bs-sync-led" data-on={decks.A.sync ? '1' : '0'}>
+          <span className="bs-sync-led" data-on={syncA ? '1' : '0'}>
             SYNC
           </span>
         </div>
@@ -117,7 +115,7 @@ export function BeatSyncPanel() {
             B
           </span>
           <span className="bs-value">{formatBpmValue(bpmB)}</span>
-          <span className="bs-sync-led" data-on={decks.B.sync ? '1' : '0'}>
+          <span className="bs-sync-led" data-on={syncB ? '1' : '0'}>
             SYNC
           </span>
         </div>

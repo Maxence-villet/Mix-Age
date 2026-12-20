@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { DeckId } from '../types';
 import { useAppStore } from '../state/store';
 import { Knob } from './Knob';
@@ -9,8 +10,11 @@ const BANDS: Array<{ band: 'high' | 'mid' | 'low'; label: string; color: string 
   { band: 'low', label: 'LOW', color: '#ff8a3d' },
 ];
 
-export function EQSection({ deckId }: { deckId: DeckId }) {
-  const deck = useAppStore((s) => s.decks[deckId]);
+export const EQSection = memo(function EQSection({ deckId }: { deckId: DeckId }) {
+  const eq = useAppStore((s) => s.decks[deckId].eq);
+  const kills = useAppStore((s) => s.decks[deckId].kills);
+  const filter = useAppStore((s) => s.decks[deckId].filter);
+  const gain = useAppStore((s) => s.decks[deckId].gain);
   const setEqBand = useAppStore((s) => s.setEqBand);
   const toggleKill = useAppStore((s) => s.toggleKill);
   const setFilter = useAppStore((s) => s.setFilter);
@@ -22,7 +26,7 @@ export function EQSection({ deckId }: { deckId: DeckId }) {
         {BANDS.map((b) => (
           <div key={b.band} className="eq-band">
             <Knob
-              value={deck.eq[b.band]}
+              value={eq[b.band]}
               min={-1}
               max={1}
               defaultValue={0}
@@ -30,13 +34,13 @@ export function EQSection({ deckId }: { deckId: DeckId }) {
               color={b.color}
               onChange={(v) => setEqBand(deckId, b.band, v)}
               label={b.label}
-              valueText={deck.kills[b.band] ? 'KILL' : formatEqDb(deck.eq[b.band])}
+              valueText={kills[b.band] ? 'KILL' : formatEqDb(eq[b.band])}
               size={48}
               title={`${b.label} : −26 dB à +6 dB (bipolar, double-clic = 0 dB)`}
             />
             <button
               type="button"
-              className={`kill-btn ${deck.kills[b.band] ? 'active' : ''}`}
+              className={`kill-btn ${kills[b.band] ? 'active' : ''}`}
               onClick={() => toggleKill(deckId, b.band)}
               title={`KILL ${b.label} : coupe totalement la bande`}
             >
@@ -47,7 +51,7 @@ export function EQSection({ deckId }: { deckId: DeckId }) {
       </div>
       <div className="eq-extra">
         <Knob
-          value={deck.filter}
+          value={filter}
           min={-1}
           max={1}
           defaultValue={0}
@@ -60,7 +64,7 @@ export function EQSection({ deckId }: { deckId: DeckId }) {
           title="Filtre : à gauche = passe-bas, à droite = passe-haut, centre = bypass"
         />
         <Knob
-          value={deck.gain}
+          value={gain}
           min={0}
           max={1.5}
           defaultValue={1}
@@ -74,4 +78,4 @@ export function EQSection({ deckId }: { deckId: DeckId }) {
       </div>
     </div>
   );
-}
+});

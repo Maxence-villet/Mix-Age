@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { DECK_COLORS, PITCH_RANGES } from '../types';
 import type { DeckId } from '../types';
@@ -6,8 +6,10 @@ import { useAppStore } from '../state/store';
 import { Fader } from './Fader';
 import { formatPitchPercent } from '../utils/format';
 
-export function PitchControls({ deckId }: { deckId: DeckId }) {
-  const deck = useAppStore((s) => s.decks[deckId]);
+export const PitchControls = memo(function PitchControls({ deckId }: { deckId: DeckId }) {
+  const pitchPos = useAppStore((s) => s.decks[deckId].pitchPos);
+  const pitchRange = useAppStore((s) => s.decks[deckId].pitchRange);
+  const masterTempo = useAppStore((s) => s.decks[deckId].masterTempo);
   const track = useAppStore((s) => s.tracks.find((t) => t.id === s.decks[deckId].trackId) ?? null);
   const setPitchPos = useAppStore((s) => s.setPitchPos);
   const setPitchRange = useAppStore((s) => s.setPitchRange);
@@ -16,7 +18,7 @@ export function PitchControls({ deckId }: { deckId: DeckId }) {
   const setDeckBpm = useAppStore((s) => s.setDeckBpm);
 
   const accent = DECK_COLORS[deckId];
-  const pitchPercent = deck.pitchPos * deck.pitchRange;
+  const pitchPercent = pitchPos * pitchRange;
 
   const [editingBpm, setEditingBpm] = useState(false);
   const [bpmInput, setBpmInput] = useState('');
@@ -56,7 +58,7 @@ export function PitchControls({ deckId }: { deckId: DeckId }) {
         <div className="pitch-fader-wrap">
           <div className="section-label">PITCH</div>
           <Fader
-            value={(deck.pitchPos + 1) / 2}
+            value={(pitchPos + 1) / 2}
             onChange={(n) => setPitchPos(deckId, n * 2 - 1)}
             bipolar
             defaultValue={0.5}
@@ -76,7 +78,7 @@ export function PitchControls({ deckId }: { deckId: DeckId }) {
               <button
                 key={r}
                 type="button"
-                className={`chip range-chip ${deck.pitchRange === r ? 'active' : ''}`}
+                className={`chip range-chip ${pitchRange === r ? 'active' : ''}`}
                 onClick={() => setPitchRange(deckId, r)}
                 title={`Plage de réglage ±${r} %`}
               >
@@ -87,7 +89,7 @@ export function PitchControls({ deckId }: { deckId: DeckId }) {
 
           <button
             type="button"
-            className={`btn mt-btn ${deck.masterTempo ? 'active' : ''}`}
+            className={`btn mt-btn ${masterTempo ? 'active' : ''}`}
             onClick={() => toggleMasterTempo(deckId)}
             title="MASTER TEMPO : modifie la vitesse sans modifier la hauteur (WSOLA). Désactivé, le pitch change avec la vitesse."
           >
@@ -170,4 +172,4 @@ export function PitchControls({ deckId }: { deckId: DeckId }) {
       </div>
     </div>
   );
-}
+});

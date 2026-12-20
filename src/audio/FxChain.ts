@@ -26,6 +26,10 @@ export class FxChain {
   private ctx: AudioContext;
   private states: Record<FxType, FxState>;
   private beatDur = 0.5;
+  private wetConnected: Partial<Record<FxType, boolean>> = {};
+  private wetTimers: Partial<Record<FxType, number>> = {};
+  private lfoConnected: Record<string, boolean> = {};
+  private disposed = false;
 
   // Echo
   private bEcho: Block;
@@ -123,14 +127,12 @@ export class FxChain {
     this.echoLfo.frequency.value = 0.35;
     this.echoMod = ctx.createGain();
     this.echoMod.gain.value = 0;
-    this.echoLfo.connect(this.echoMod);
     this.echoMod.connect(this.echoDelay.delayTime);
     this.echoLfo.start();
     this.bEcho.in.connect(this.echoDelay);
     this.echoDelay.connect(this.echoTone);
     this.echoTone.connect(this.echoFb);
     this.echoFb.connect(this.echoDelay);
-    this.echoTone.connect(this.bEcho.wet);
     this.bEcho.wet.gain.value = 0;
     this.bEcho.dry.gain.value = 1;
 
@@ -148,14 +150,12 @@ export class FxChain {
     this.delayLfo.frequency.value = 0.27;
     this.delayMod = ctx.createGain();
     this.delayMod.gain.value = 0;
-    this.delayLfo.connect(this.delayMod);
     this.delayMod.connect(this.delayDelay.delayTime);
     this.delayLfo.start();
     this.bDelay.in.connect(this.delayDelay);
     this.delayDelay.connect(this.delayTone);
     this.delayTone.connect(this.delayFb);
     this.delayFb.connect(this.delayDelay);
-    this.delayTone.connect(this.bDelay.wet);
     this.bDelay.wet.gain.value = 0;
     this.bDelay.dry.gain.value = 1;
 
@@ -176,7 +176,6 @@ export class FxChain {
     this.reverbPre.connect(this.reverbLowcut);
     this.reverbLowcut.connect(this.convolver);
     this.convolver.connect(this.reverbTone);
-    this.reverbTone.connect(this.bReverb.wet);
     this.bReverb.wet.gain.value = 0;
     this.bReverb.dry.gain.value = 1;
     this.convolver.buffer = this.makeImpulse(2.2);
@@ -196,12 +195,10 @@ export class FxChain {
     this.flangerLfo.frequency.value = 0.35;
     this.flangerDepth = ctx.createGain();
     this.flangerDepth.gain.value = 0.002;
-    this.flangerLfo.connect(this.flangerDepth);
     this.flangerDepth.connect(this.flangerDelay.delayTime);
     this.flangerLfo.start();
     this.bFlanger.in.connect(this.flangerDelay);
     this.flangerDelay.connect(this.flangerTone);
-    this.flangerTone.connect(this.bFlanger.wet);
     this.flangerDelay.connect(this.flangerFb);
     this.flangerFb.connect(this.flangerDelay);
     this.bFlanger.wet.gain.value = 0;
@@ -214,7 +211,6 @@ export class FxChain {
     this.phaserLfo.frequency.value = 0.4;
     this.phaserDepth = ctx.createGain();
     this.phaserDepth.gain.value = 500;
-    this.phaserLfo.connect(this.phaserDepth);
     this.phaserLfo.start();
     let phPrev: AudioNode = this.bPhaser.in;
     for (let i = 0; i < 4; i++) {
@@ -229,7 +225,6 @@ export class FxChain {
     }
     this.phaserFb = ctx.createGain();
     this.phaserFb.gain.value = 0;
-    phPrev.connect(this.bPhaser.wet);
     phPrev.connect(this.phaserFb);
     this.phaserFb.connect(this.phaserStages[0]);
     this.bPhaser.wet.gain.value = 0;
@@ -253,8 +248,6 @@ export class FxChain {
     this.chorusTone = ctx.createBiquadFilter();
     this.chorusTone.type = 'lowpass';
     this.chorusTone.frequency.value = 14000;
-    this.chorusLfo.connect(this.chorusDepthL);
-    this.chorusLfo.connect(this.chorusDepthR);
     this.chorusDepthL.connect(this.chorusDelayL.delayTime);
     this.chorusDepthR.connect(this.chorusDelayR.delayTime);
     this.chorusLfo.start();
@@ -264,7 +257,6 @@ export class FxChain {
     this.chorusDelayL.connect(merger, 0, 0);
     this.chorusDelayR.connect(merger, 0, 1);
     merger.connect(this.chorusTone);
-    this.chorusTone.connect(this.bChorus.wet);
     this.bChorus.wet.gain.value = 0;
     this.bChorus.dry.gain.value = 1;
 
@@ -288,7 +280,6 @@ export class FxChain {
     this.hpLfo.frequency.value = 0.3;
     this.hpMod = ctx.createGain();
     this.hpMod.gain.value = 0;
-    this.hpLfo.connect(this.hpMod);
     this.hpMod.connect(this.hpFilter1.frequency);
     this.hpMod.connect(this.hpFilter2.frequency);
     this.hpLfo.start();
@@ -298,7 +289,6 @@ export class FxChain {
     this.hpFilter1.connect(this.hpFilter2);
     this.hpFilter2.connect(this.hpSecond);
     this.hpSecond.connect(this.hpSum);
-    this.hpSum.connect(this.bHp.wet);
     this.bHp.dry.gain.value = 1;
     this.bHp.wet.gain.value = 0;
 
@@ -322,7 +312,6 @@ export class FxChain {
     this.lpLfo.frequency.value = 0.24;
     this.lpMod = ctx.createGain();
     this.lpMod.gain.value = 0;
-    this.lpLfo.connect(this.lpMod);
     this.lpMod.connect(this.lpFilter1.frequency);
     this.lpMod.connect(this.lpFilter2.frequency);
     this.lpLfo.start();
@@ -332,7 +321,6 @@ export class FxChain {
     this.lpFilter1.connect(this.lpFilter2);
     this.lpFilter2.connect(this.lpSecond);
     this.lpSecond.connect(this.lpSum);
-    this.lpSum.connect(this.bLp.wet);
     this.bLp.dry.gain.value = 1;
     this.bLp.wet.gain.value = 0;
 
@@ -349,21 +337,18 @@ export class FxChain {
     this.bRepeat = this.createBlock();
     this.repeatNode = new AudioWorkletNode(ctx, 'fx-processor', workletOpts);
     this.bRepeat.in.connect(this.repeatNode);
-    this.repeatNode.connect(this.bRepeat.wet);
     this.bRepeat.dry.gain.value = 1;
     this.bRepeat.wet.gain.value = 0;
 
     this.bTrans = this.createBlock();
     this.transNode = new AudioWorkletNode(ctx, 'fx-processor', workletOpts);
     this.bTrans.in.connect(this.transNode);
-    this.transNode.connect(this.bTrans.wet);
     this.bTrans.dry.gain.value = 1;
     this.bTrans.wet.gain.value = 0;
 
     this.bNoise = this.createBlock();
     this.noiseNode = new AudioWorkletNode(ctx, 'fx-processor', workletOpts);
     this.bNoise.in.connect(this.noiseNode);
-    this.noiseNode.connect(this.bNoise.wet);
     this.bNoise.dry.gain.value = 1;
     this.bNoise.wet.gain.value = 0;
 
@@ -443,6 +428,76 @@ export class FxChain {
     this.setEffect('trans', this.states.trans);
   }
 
+  private connectLfo(key: string, osc: OscillatorNode, targets: AudioNode[]): void {
+    if (this.lfoConnected[key]) return;
+    for (const t of targets) {
+      try {
+        osc.connect(t);
+      } catch {
+        /* ignore */
+      }
+    }
+    this.lfoConnected[key] = true;
+  }
+
+  private disconnectLfo(key: string, osc: OscillatorNode, targets: AudioNode[]): void {
+    if (!this.lfoConnected[key]) return;
+    for (const t of targets) {
+      try {
+        osc.disconnect(t);
+      } catch {
+        /* ignore */
+      }
+    }
+    this.lfoConnected[key] = false;
+  }
+
+  /**
+   * Branche/débranche le chemin wet d'un effet. Débranché, ses nœuds (convolution,
+   * allpass, delays, worklets, LFO) ne sont plus tirés par le graphe audio : aucun CPU.
+   * Le débranchement est différé après le fondu anti-clic.
+   */
+  private routeWet(
+    type: FxType,
+    node: AudioNode,
+    block: Block,
+    on: boolean,
+    opts?: { stillActive?: () => boolean; onEnable?: () => void; onDisable?: () => void },
+  ): void {
+    const timer = this.wetTimers[type];
+    const connected = this.wetConnected[type] === true;
+    if (on) {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        this.wetTimers[type] = undefined;
+      }
+      if (!connected) {
+        try {
+          node.connect(block.wet);
+        } catch {
+          /* ignore */
+        }
+        this.wetConnected[type] = true;
+      }
+      opts?.onEnable?.();
+      return;
+    }
+    if (connected && timer === undefined) {
+      this.wetTimers[type] = window.setTimeout(() => {
+        this.wetTimers[type] = undefined;
+        if (this.disposed) return;
+        if (opts?.stillActive && opts.stillActive()) return;
+        try {
+          node.disconnect(block.wet);
+        } catch {
+          /* ignore */
+        }
+        this.wetConnected[type] = false;
+        opts?.onDisable?.();
+      }, 130);
+    }
+  }
+
   setEffect(type: FxType, state: FxState): void {
     this.states[type] = state;
     const on = state.enabled;
@@ -459,6 +514,10 @@ export class FxChain {
         // Modulation : léger vibrato de la ligne de retard (±12 ms max)
         this.smooth(this.echoMod.gain, clamp(p.p4 ?? 0, 0, 1) * 0.012, 0.03);
         this.smooth(this.bEcho.wet.gain, on ? inten * lvl * 0.95 : 0);
+        this.routeWet('echo', this.echoTone, this.bEcho, on, {
+          onEnable: () => this.connectLfo('echo', this.echoLfo, [this.echoMod]),
+          onDisable: () => this.disconnectLfo('echo', this.echoLfo, [this.echoMod]),
+        });
         break;
       }
       case 'delay': {
@@ -468,6 +527,10 @@ export class FxChain {
         this.smooth(this.delayFb.gain, clamp(p.p2 ?? 0.4, 0, 0.85), 0.03);
         this.smooth(this.delayMod.gain, clamp(p.p4 ?? 0, 0, 1) * 0.006, 0.03);
         this.smooth(this.bDelay.wet.gain, on ? inten * lvl * 0.95 : 0);
+        this.routeWet('delay', this.delayTone, this.bDelay, on, {
+          onEnable: () => this.connectLfo('delay', this.delayLfo, [this.delayMod]),
+          onDisable: () => this.disconnectLfo('delay', this.delayLfo, [this.delayMod]),
+        });
         break;
       }
       case 'reverb': {
@@ -477,6 +540,7 @@ export class FxChain {
         this.smooth(this.reverbPre.delayTime, clamp(p.p3 ?? 0, 0, 150) / 1000, 0.05);
         this.smooth(this.reverbLowcut.frequency, clamp(p.p4 ?? 20, 20, 1000), 0.03);
         this.smooth(this.bReverb.wet.gain, on ? inten * lvl * 1.1 : 0);
+        this.routeWet('reverb', this.reverbTone, this.bReverb, on);
         break;
       }
       case 'flanger': {
@@ -485,6 +549,10 @@ export class FxChain {
         this.smooth(this.flangerFb.gain, clamp(p.p3 ?? 0.5, 0, 0.8), 0.03);
         this.smooth(this.flangerTone.frequency, toneHz(p.p4 ?? 1), 0.03);
         this.smooth(this.bFlanger.wet.gain, on ? inten * lvl * 0.8 : 0);
+        this.routeWet('flanger', this.flangerTone, this.bFlanger, on, {
+          onEnable: () => this.connectLfo('flanger', this.flangerLfo, [this.flangerDepth]),
+          onDisable: () => this.disconnectLfo('flanger', this.flangerLfo, [this.flangerDepth]),
+        });
         break;
       }
       case 'phaser': {
@@ -499,6 +567,10 @@ export class FxChain {
           this.smooth(ap.Q, 0.55 + fb * 2.4, 0.04);
         }
         this.smooth(this.bPhaser.wet.gain, on ? inten * lvl * 0.85 : 0);
+        this.routeWet('phaser', this.phaserStages[3], this.bPhaser, on, {
+          onEnable: () => this.connectLfo('phaser', this.phaserLfo, [this.phaserDepth]),
+          onDisable: () => this.disconnectLfo('phaser', this.phaserLfo, [this.phaserDepth]),
+        });
         break;
       }
       case 'chorus': {
@@ -511,6 +583,10 @@ export class FxChain {
         this.smooth(this.chorusDepthR.gain, -amp, 0.03);
         this.smooth(this.chorusTone.frequency, toneHz(p.p4 ?? 1), 0.03);
         this.smooth(this.bChorus.wet.gain, on ? inten * lvl * 0.7 : 0);
+        this.routeWet('chorus', this.chorusTone, this.bChorus, on, {
+          onEnable: () => this.connectLfo('chorus', this.chorusLfo, [this.chorusDepthL, this.chorusDepthR]),
+          onDisable: () => this.disconnectLfo('chorus', this.chorusLfo, [this.chorusDepthL, this.chorusDepthR]),
+        });
         break;
       }
       case 'hp': {
@@ -526,6 +602,10 @@ export class FxChain {
         this.smooth(this.hpMod.gain, clamp(p.p4 ?? 0, 0, 1) * freq * 0.45, 0.03);
         this.smooth(this.bHp.dry.gain, on ? 1 - inten : 1);
         this.smooth(this.bHp.wet.gain, on ? inten * lvl : 0);
+        this.routeWet('hp', this.hpSum, this.bHp, on, {
+          onEnable: () => this.connectLfo('hp', this.hpLfo, [this.hpMod]),
+          onDisable: () => this.disconnectLfo('hp', this.hpLfo, [this.hpMod]),
+        });
         break;
       }
       case 'lp': {
@@ -541,6 +621,10 @@ export class FxChain {
         this.smooth(this.lpMod.gain, clamp(p.p4 ?? 0, 0, 1) * freq * 0.4, 0.03);
         this.smooth(this.bLp.dry.gain, on ? 1 - inten : 1);
         this.smooth(this.bLp.wet.gain, on ? inten * lvl : 0);
+        this.routeWet('lp', this.lpSum, this.bLp, on, {
+          onEnable: () => this.connectLfo('lp', this.lpLfo, [this.lpMod]),
+          onDisable: () => this.disconnectLfo('lp', this.lpLfo, [this.lpMod]),
+        });
         break;
       }
       case 'beatRepeat':
@@ -561,10 +645,12 @@ export class FxChain {
           });
           this.smooth(this.bTrans.dry.gain, 1 - inten);
           this.smooth(this.bTrans.wet.gain, inten * lvl);
+          this.routeWet('trans', this.transNode, this.bTrans, true);
         } else {
           this.transNode.port.postMessage({ type: 'config', mode: 'off' });
           this.smooth(this.bTrans.dry.gain, 1);
           this.smooth(this.bTrans.wet.gain, 0);
+          this.routeWet('trans', this.transNode, this.bTrans, false);
         }
         break;
       }
@@ -581,10 +667,12 @@ export class FxChain {
           });
           this.smooth(this.bNoise.dry.gain, 1);
           this.smooth(this.bNoise.wet.gain, inten * lvl);
+          this.routeWet('noise', this.noiseNode, this.bNoise, true);
         } else {
           this.noiseNode.port.postMessage({ type: 'config', mode: 'off' });
           this.smooth(this.bNoise.wet.gain, 0);
           this.smooth(this.bNoise.dry.gain, 1);
+          this.routeWet('noise', this.noiseNode, this.bNoise, false);
         }
         break;
       }
@@ -611,10 +699,16 @@ export class FxChain {
         tone: clamp(st.params.p3 ?? 1, 0, 1),
         gate: clamp(st.params.p4 ?? 1, 0.1, 1),
       });
+      this.routeWet('beatRepeat', this.repeatNode, this.bRepeat, true, {
+        stillActive: () => this.states.beatRepeat.enabled || this.states.roll.enabled || this.states.loopRoll.enabled,
+      });
       this.smooth(this.bRepeat.dry.gain, 1 - st.intensity);
       this.smooth(this.bRepeat.wet.gain, st.intensity * st.level);
     } else {
       this.repeatNode.port.postMessage({ type: 'config', mode: 'off' });
+      this.routeWet('beatRepeat', this.repeatNode, this.bRepeat, false, {
+        stillActive: () => this.states.beatRepeat.enabled || this.states.roll.enabled || this.states.loopRoll.enabled,
+      });
       this.smooth(this.bRepeat.dry.gain, 1);
       this.smooth(this.bRepeat.wet.gain, 0);
     }
@@ -628,7 +722,13 @@ export class FxChain {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.reverbTimer !== null) window.clearTimeout(this.reverbTimer);
+    for (const key of Object.keys(this.wetTimers) as FxType[]) {
+      const t = this.wetTimers[key];
+      if (t !== undefined) window.clearTimeout(t);
+    }
+    this.wetTimers = {};
     try {
       this.echoLfo.stop();
       this.delayLfo.stop();

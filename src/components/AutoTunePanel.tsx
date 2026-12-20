@@ -29,6 +29,7 @@ function AutoTuneDeck({ deckId }: { deckId: DeckId }) {
   const corrRef = useRef<HTMLSpanElement | null>(null);
   const needleRef = useRef<HTMLDivElement | null>(null);
   const lastRef = useRef(0);
+  const lastIdleRef = useRef('');
 
   useRaf((now) => {
     if (now - lastRef.current < 90) return;
@@ -56,14 +57,19 @@ function AutoTuneDeck({ deckId }: { deckId: DeckId }) {
     if (!noteEl || !subEl || !targetEl || !corrEl || !needle) return;
 
     if (!info.enabled || info.confidence < 0.5 || info.f0 <= 0) {
-      noteEl.textContent = '—';
-      targetEl.textContent = '—';
-      subEl.textContent = info.enabled ? 'recherche de hauteur…' : 'inactif';
-      corrEl.textContent = '—';
-      needle.style.left = '50%';
-      needle.dataset.state = 'idle';
+      const idle = info.enabled ? 'search' : 'off';
+      if (lastIdleRef.current !== idle) {
+        lastIdleRef.current = idle;
+        noteEl.textContent = '—';
+        targetEl.textContent = '—';
+        subEl.textContent = info.enabled ? 'recherche de hauteur…' : 'inactif';
+        corrEl.textContent = '—';
+        needle.style.left = '50%';
+        needle.dataset.state = 'idle';
+      }
       return;
     }
+    lastIdleRef.current = '';
     const nearest = Math.round(info.midi);
     const devCents = (info.midi - nearest) * 100;
     noteEl.textContent = midiToNoteName(nearest);

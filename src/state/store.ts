@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { getEngine } from '../audio/engine';
 import { analyzeAudioFile } from '../audio/analysis';
+import { clearDecoded, putDecoded, removeDecoded, takeDecoded } from '../audio/decodeCache';
 import { FX_TYPES, PAD_BANKS, createDeckFxState } from '../fx/fxDefs';
 import type {
   AutoTuneState,
@@ -490,10 +491,20 @@ export const useAppStore = create<AppState>()((set, get) => {
 
       set((s) => ({ tracks: [...s.tracks, ...newTracks] }));
 
+      // Fréquence d'échantillonnage du contexte de lecture (pour réutiliser le tampon décodé)
+      let targetSr = 44100;
+      try {
+        const c = getEngine().ctx;
+        if (c && c.sampleRate > 0) targetSr = c.sampleRate;
+      } catch {
+        /* ignore */
+      }
+
       for (const item of newTracks) {
         if (item.status === 'error') continue;
         try {
-          const res = await analyzeAudioFile(item.file);
+          const res = await analyzeAudioFile(item.file, targetSr);
+          putDecoded(item.id, res.audioBuffer);
           set((s) => ({
             tracks: s.tracks.map((t) =>
               t.id === item.id
@@ -531,6 +542,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       for (const deckId of ['A', 'B'] as DeckId[]) {
         if (s.decks[deckId].trackId === id) get().unloadDeck(deckId);
       }
+      removeDecoded(id);
       set((st) => ({ tracks: st.tracks.filter((t) => t.id !== id) }));
     },
 
@@ -539,6 +551,7 @@ export const useAppStore = create<AppState>()((set, get) => {
       for (const deckId of ['A', 'B'] as DeckId[]) {
         if (s.decks[deckId].trackId) get().unloadDeck(deckId);
       }
+      clearDecoded();
       set({ tracks: [] });
     },
 
@@ -597,7 +610,8 @@ export const useAppStore = create<AppState>()((set, get) => {
       }
 
       try {
-        await ctl.loadFile(track.file);
+        const cached = takeDecoded(trackId, engine.ctx?.sampleRate ?? 44100);
+        await ctl.loadFile(track.file, cached);
         const cur = get().decks[deckId];
         if (cur.trackId !== trackId) return;
         const eff = computeEffectiveBpm(track, 1);
@@ -1327,6 +1341,7 @@ export const useAppStore = create<AppState>()((set, get) => {
           c.unload();
         }
       }
+      clearDecoded();
       const master = createMasterState();
       const decks: Record<DeckId, DeckState> = {
         A: { ...createDeckState(), fx: createDeckFxState() },

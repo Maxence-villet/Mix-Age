@@ -824,18 +824,21 @@ try {
   await mob.locator('.mnav-btn', { hasText: 'DECK A' }).click();
   await sleep(300);
   await mob.locator('.deck-A .transport-btn.play').click();
-  await sleep(700);
+  await sleep(500);
+  const mobLv = await measureLevels(mob, 'A', 600);
   const mobDeck = await mob.evaluate(() => {
     const d = window.__mixage.store.getState().decks.A;
-    const lv = window.__mixage.getEngine().getDeckLevels('A');
     return {
       playing: d.playing,
       pos: window.__mixage.getEngine().deck('A').getPosition(),
-      peak: Math.max(lv.peakL, lv.peakR),
       overflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
-  check('mobile : lecture réelle sur le deck A', mobDeck.playing && mobDeck.pos > 0.25 && mobDeck.peak > 0.02, `pos=${mobDeck.pos.toFixed(2)} peak=${mobDeck.peak.toFixed(3)}`);
+  check(
+    'mobile : lecture réelle sur le deck A',
+    mobDeck.playing && mobDeck.pos > 0.25 && mobLv.maxPeak > 0.05,
+    `pos=${mobDeck.pos.toFixed(2)} peak=${mobLv.maxPeak.toFixed(3)}`,
+  );
   check('mobile : deck sans débordement', mobDeck.overflow <= 1, `overflow=${mobDeck.overflow}`);
   await mob.screenshot({ path: path.join(SHOTS, 'mobile-deck-a.png'), fullPage: true });
 

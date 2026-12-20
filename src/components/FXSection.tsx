@@ -209,13 +209,14 @@ function FxPanel({ deckId }: { deckId: DeckId }) {
 function FxFaderRow() {
   const fxSelected = useAppStore((s) => s.fxSelected);
   const fxFaderKey = useAppStore((s) => s.fxFaderKey);
-  const decks = useAppStore((s) => s.decks);
+  const fxA = useAppStore((s) => s.decks.A.fx[s.fxSelected]);
+  const fxB = useAppStore((s) => s.decks.B.fx[s.fxSelected]);
   const setFxFaderKey = useAppStore((s) => s.setFxFaderKey);
   const updateDeckFx = useAppStore((s) => s.updateDeckFx);
   const def = FX_BY_TYPE[fxSelected];
 
   const key = (KNOB_KEYS as string[]).includes(fxFaderKey) ? (fxFaderKey as KnobKey) : 'intensity';
-  const refSpec = buildKnobSpecs('A', fxSelected, decks.A.fx[fxSelected]).find((s) => s.key === key)!;
+  const refSpec = buildKnobSpecs('A', fxSelected, fxA).find((s) => s.key === key)!;
   const knobIndex = key === 'intensity' ? 0 : key === 'level' ? 1 : 2 + def.params.findIndex((p) => p.key === key);
 
   return (
@@ -229,7 +230,7 @@ function FxFaderRow() {
         <b>{refSpec.label}</b>
       </div>
       {(['A', 'B'] as DeckId[]).map((deckId) => {
-        const spec = buildKnobSpecs(deckId, fxSelected, decks[deckId].fx[fxSelected]).find((s) => s.key === key)!;
+        const spec = buildKnobSpecs(deckId, fxSelected, deckId === 'A' ? fxA : fxB).find((s) => s.key === key)!;
         const norm = specToNorm(spec, spec.value);
         return (
           <div className="fx-fader-cell" key={deckId}>

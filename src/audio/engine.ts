@@ -41,8 +41,10 @@ export class AudioEngine {
   private masterSplitter!: ChannelSplitterNode;
   private masterAnalyserL!: AnalyserNode;
   private masterAnalyserR!: AnalyserNode;
-  private masterMeterL = new Float32Array(1024);
-  private masterMeterR = new Float32Array(1024);
+  private masterMeterL = new Float32Array(512);
+  private masterMeterR = new Float32Array(512);
+  private masterLevelCache: DeckLevels = { peakL: 0, peakR: 0, rmsL: 0, rmsR: 0, clip: false };
+  private masterLevelCacheAt = 0;
 
   private cueCueGain!: GainNode;
   private cueMasterGain!: GainNode;
@@ -156,10 +158,10 @@ export class AudioEngine {
     this.masterVolume.gain.value = volumeToGain(this.masterVol);
     this.masterSplitter = ctx.createChannelSplitter(2);
     this.masterAnalyserL = ctx.createAnalyser();
-    this.masterAnalyserL.fftSize = 1024;
+    this.masterAnalyserL.fftSize = 512;
     this.masterAnalyserL.smoothingTimeConstant = 0.3;
     this.masterAnalyserR = ctx.createAnalyser();
-    this.masterAnalyserR.fftSize = 1024;
+    this.masterAnalyserR.fftSize = 512;
     this.masterAnalyserR.smoothingTimeConstant = 0.3;
 
     this.masterLimiter = ctx.createDynamicsCompressor();
@@ -284,6 +286,8 @@ export class AudioEngine {
     if (!this.masterAnalyserL) {
       return { peakL: 0, peakR: 0, rmsL: 0, rmsR: 0, clip: false };
     }
+    const now = performance.now();
+    if (now - this.masterLevelCacheAt < 30) return this.masterLevelCache;
     this.masterAnalyserL.getFloatTimeDomainData(this.masterMeterL);
     this.masterAnalyserR.getFloatTimeDomainData(this.masterMeterR);
     let peakL = 0;
@@ -301,13 +305,15 @@ export class AudioEngine {
       sumL += l * l;
       sumR += r * r;
     }
-    return {
+    this.masterLevelCacheAt = now;
+    this.masterLevelCache = {
       peakL,
       peakR,
       rmsL: Math.sqrt(sumL / n),
       rmsR: Math.sqrt(sumR / n),
       clip: peakL > 0.985 || peakR > 0.985,
     };
+    return this.masterLevelCache;
   }
 
   reportDeckFxApplied(id: DeckId, type: FxType, state: FxState): void {

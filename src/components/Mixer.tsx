@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useAppStore } from '../state/store';
 import { MasterOutput } from './MasterOutput';
 import { Crossfader } from './Crossfader';
@@ -5,15 +6,47 @@ import { BeatSyncPanel } from './BeatSyncPanel';
 import { Knob } from './Knob';
 import { Fader } from './Fader';
 import { DECK_COLORS } from '../types';
+import type { DeckId } from '../types';
 
-export function Mixer() {
-  const master = useAppStore((s) => s.master);
+const MiniChannel = memo(function MiniChannel({ id }: { id: DeckId }) {
+  const volume = useAppStore((s) => s.decks[id].volume);
+  const cueOn = useAppStore((s) => s.decks[id].cueOn);
+  const setDeckVolume = useAppStore((s) => s.setDeckVolume);
+  const toggleCue = useAppStore((s) => s.toggleCue);
+  return (
+    <div className="mixer-mini-channel" style={{ ['--deck-accent' as string]: DECK_COLORS[id] }}>
+      <span className="mmc-label" style={{ color: DECK_COLORS[id] }}>
+        {id}
+      </span>
+      <Fader
+        value={volume}
+        onChange={(v) => setDeckVolume(id, v)}
+        color={DECK_COLORS[id]}
+        defaultValue={0.85}
+        className="mmc-fader"
+        ariaLabel={`Volume deck ${id}`}
+      />
+      <button
+        type="button"
+        className={`cue-btn small ${cueOn ? 'active' : ''}`}
+        onClick={() => toggleCue(id)}
+        title={`Pré-écoute PFL deck ${id}`}
+      >
+        CUE
+      </button>
+    </div>
+  );
+});
+
+export const Mixer = memo(function Mixer() {
+  const cueMix = useAppStore((s) => s.master.cueMix);
+  const cueVolume = useAppStore((s) => s.master.cueVolume);
+  const splitCue = useAppStore((s) => s.master.splitCue);
   const setCueMix = useAppStore((s) => s.setCueMix);
   const setCueVolume = useAppStore((s) => s.setCueVolume);
   const toggleSplitCue = useAppStore((s) => s.toggleSplitCue);
   const masterTogglePlay = useAppStore((s) => s.masterTogglePlay);
   const anyPlaying = useAppStore((s) => s.decks.A.playing || s.decks.B.playing);
-  const decks = useAppStore((s) => s.decks);
   const setCrossfader = useAppStore((s) => s.setCrossfader);
 
   return (
@@ -34,7 +67,7 @@ export function Mixer() {
           <div className="section-label">CASQUE / PRÉ-ÉCOUTE</div>
           <div className="cue-knobs">
             <Knob
-              value={master.cueMix}
+              value={cueMix}
               min={0}
               max={1}
               defaultValue={0}
@@ -46,7 +79,7 @@ export function Mixer() {
               title="Mix casque : CUE (pré-écoute) ↔ MASTER"
             />
             <Knob
-              value={master.cueVolume}
+              value={cueVolume}
               min={0}
               max={1}
               defaultValue={0.7}
@@ -60,11 +93,11 @@ export function Mixer() {
           </div>
           <button
             type="button"
-            className={`btn split-btn ${master.splitCue ? 'active' : ''}`}
+            className={`btn split-btn ${splitCue ? 'active' : ''}`}
             onClick={toggleSplitCue}
             title="Split cue : casque à gauche, master à droite, sur une seule sortie stéréo"
           >
-            SPLIT CUE {master.splitCue ? 'ON' : 'OFF'}
+            SPLIT CUE {splitCue ? 'ON' : 'OFF'}
           </button>
           <p className="cue-note">
             Le navigateur ne permet pas de router le casque vers une seconde sortie physique de façon fiable : le bus
@@ -75,29 +108,8 @@ export function Mixer() {
       </div>
 
       <div className="mixer-channel-row">
-        {(['A', 'B'] as const).map((id) => (
-          <div key={id} className="mixer-mini-channel" style={{ ['--deck-accent' as string]: DECK_COLORS[id] }}>
-            <span className="mmc-label" style={{ color: DECK_COLORS[id] }}>
-              {id}
-            </span>
-            <Fader
-              value={decks[id].volume}
-              onChange={(v) => useAppStore.getState().setDeckVolume(id, v)}
-              color={DECK_COLORS[id]}
-              defaultValue={0.85}
-              className="mmc-fader"
-              ariaLabel={`Volume deck ${id}`}
-            />
-            <button
-              type="button"
-              className={`cue-btn small ${decks[id].cueOn ? 'active' : ''}`}
-              onClick={() => useAppStore.getState().toggleCue(id)}
-              title={`Pré-écoute PFL deck ${id}`}
-            >
-              CUE
-            </button>
-          </div>
-        ))}
+        <MiniChannel id="A" />
+        <MiniChannel id="B" />
         <div className="mmc-cross-note">
           <span>VOL. VOIES</span>
           <button type="button" className="chip tiny" onClick={() => setCrossfader(0.5)} title="Recentrer le crossfader">
@@ -118,4 +130,4 @@ export function Mixer() {
       </div>
     </section>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { clamp } from '../types';
 import type { DeckId } from '../types';
 import { useAppStore } from '../state/store';
@@ -6,8 +7,12 @@ import { formatBeats } from '../utils/format';
 
 const AUTO_LOOPS = [0.5, 1, 2, 4, 8, 16, 32];
 
-export function LoopControls({ deckId }: { deckId: DeckId }) {
-  const deck = useAppStore((s) => s.decks[deckId]);
+export const LoopControls = memo(function LoopControls({ deckId }: { deckId: DeckId }) {
+  const hasTrack = useAppStore((s) => !!s.decks[deckId].trackId);
+  const loop = useAppStore((s) => s.decks[deckId].loop);
+  const lastLoop = useAppStore((s) => s.decks[deckId].lastLoop);
+  const loopIn = useAppStore((s) => s.decks[deckId].loopIn);
+  const quantize = useAppStore((s) => s.decks[deckId].quantize);
   const track = useAppStore((s) => s.tracks.find((t) => t.id === s.decks[deckId].trackId) ?? null);
   const toggleAutoLoop = useAppStore((s) => s.toggleAutoLoop);
   const setLoopIn = useAppStore((s) => s.setLoopIn);
@@ -19,8 +24,6 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
   const setLoopBeats = useAppStore((s) => s.setLoopBeats);
   const toggleQuantize = useAppStore((s) => s.toggleQuantize);
 
-  const hasTrack = !!deck.trackId;
-  const loop = deck.loop;
   const active = !!loop?.active;
   const beatDur = track && track.bpm > 0 ? 60 / track.bpm : 0.5;
   const loopLen = loop ? loop.end - loop.start : 0;
@@ -32,7 +35,7 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
         <span className="section-label">LOOP</span>
         <button
           type="button"
-          className={`chip tiny ${deck.quantize ? 'active' : ''}`}
+          className={`chip tiny ${quantize ? 'active' : ''}`}
           onClick={() => toggleQuantize(deckId)}
           title="Quantification : cale les boucles et hot cues sur la grille de temps"
         >
@@ -58,7 +61,7 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
       <div className="loop-manual">
         <button
           type="button"
-          className={`btn small ${deck.loopIn != null ? 'active warn' : ''}`}
+          className={`btn small ${loopIn != null ? 'active warn' : ''}`}
           onClick={() => setLoopIn(deckId)}
           disabled={!hasTrack}
           title="Placer le point IN à la position actuelle"
@@ -78,7 +81,7 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
           type="button"
           className={`btn small ${active ? 'active' : ''}`}
           onClick={() => reloop(deckId)}
-          disabled={!deck.lastLoop}
+          disabled={!lastLoop}
           title="Relancer la dernière boucle"
         >
           RELOOP
@@ -126,7 +129,7 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
           />
           <div className="loop-info">
             <div className="loop-info-main">
-              {active ? `${formatBeats(currentBeats)} TEMPS` : deck.lastLoop ? 'BOUCLE MÉMORISÉE' : 'AUCUNE BOUCLE'}
+              {active ? `${formatBeats(currentBeats)} TEMPS` : lastLoop ? 'BOUCLE MÉMORISÉE' : 'AUCUNE BOUCLE'}
             </div>
             <div className="loop-info-sub">
               {active && loop
@@ -138,4 +141,4 @@ export function LoopControls({ deckId }: { deckId: DeckId }) {
       </div>
     </div>
   );
-}
+});

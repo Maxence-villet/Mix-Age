@@ -52,6 +52,7 @@ class DeckSourceProcessor extends AudioWorkletProcessor {
     this.endReported = false;
 
     this.reportCounter = 0;
+    this.silentReported = false;
 
     // --- WSOLA (Master Tempo) ---
     this.wsWin = new Float32Array(WS_FRAME);
@@ -378,13 +379,14 @@ class DeckSourceProcessor extends AudioWorkletProcessor {
       this.rate = 0;
       this.mtMix = 0;
       this.mtWasOn = false;
-      this.reportCounter++;
-      if (this.reportCounter >= 8) {
-        this.reportCounter = 0;
+      // À l'arrêt, la position ne bouge plus : un seul message de position suffit.
+      if (!this.silentReported) {
+        this.silentReported = true;
         this.reportPos();
       }
       return true;
     }
+    this.silentReported = false;
 
     const envK = 1 - Math.exp(-1 / (0.0028 * sr));
     const fadeStep = 1 / Math.max(1, 0.0022 * sr);

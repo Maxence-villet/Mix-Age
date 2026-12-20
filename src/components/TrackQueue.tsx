@@ -11,7 +11,7 @@ interface StatusInfo {
   cls: 'queued' | 'analyzing' | 'error' | 'playing' | 'paused' | 'ended' | 'loading';
 }
 
-function getTrackStatus(track: TrackItem, decks: Record<'A' | 'B', DeckState>): StatusInfo {
+function getTrackStatus(track: TrackItem, decks: Record<'A' | 'B', Pick<DeckState, 'trackId' | 'loading' | 'playing'>>): StatusInfo {
   if (track.status === 'analyzing') return { label: 'Analyse…', cls: 'analyzing' };
   if (track.status === 'error') return { label: 'Erreur', cls: 'error' };
   const onA = decks.A.trackId === track.id;
@@ -45,7 +45,16 @@ function getTrackStatus(track: TrackItem, decks: Record<'A' | 'B', DeckState>): 
  */
 export function TrackQueue() {
   const tracks = useAppStore((s) => s.tracks);
-  const decks = useAppStore((s) => s.decks);
+  const aTrackId = useAppStore((s) => s.decks.A.trackId);
+  const bTrackId = useAppStore((s) => s.decks.B.trackId);
+  const aLoading = useAppStore((s) => s.decks.A.loading);
+  const bLoading = useAppStore((s) => s.decks.B.loading);
+  const aPlaying = useAppStore((s) => s.decks.A.playing);
+  const bPlaying = useAppStore((s) => s.decks.B.playing);
+  const decks = {
+    A: { trackId: aTrackId, loading: aLoading, playing: aPlaying },
+    B: { trackId: bTrackId, loading: bLoading, playing: bPlaying },
+  } satisfies Record<'A' | 'B', Pick<DeckState, 'trackId' | 'loading' | 'playing'>>;
   const loadOnDeck = useAppStore((s) => s.loadOnDeck);
   const removeTrack = useAppStore((s) => s.removeTrack);
   const clearQueue = useAppStore((s) => s.clearQueue);
@@ -61,11 +70,12 @@ export function TrackQueue() {
   const dragRef = useRef<{ pointerId: number; index: number } | null>(null);
   const [, setTick] = useState(0);
 
-  // Rafraîchit les statuts (terminé / en lecture) régulièrement
+  // Rafraîchit les statuts (terminé / en lecture) uniquement quand la file n'est pas vide
   useEffect(() => {
-    const id = window.setInterval(() => setTick((n) => n + 1), 400);
+    if (tracks.length === 0) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 500);
     return () => window.clearInterval(id);
-  }, []);
+  }, [tracks.length]);
 
   const stopPreview = (): void => {
     const audio = audioRef.current;

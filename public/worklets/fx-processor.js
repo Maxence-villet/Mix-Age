@@ -236,39 +236,61 @@ class FxProcessor extends AudioWorkletProcessor {
       const dt = 1 / this.sr;
       const width = this.width;
       const sweep = this.sweep;
-      const baseColor = this.color;
+      // Paramètres du filtre calculés une fois par bloc (au lieu de par échantillon)
+      const tStart = this.noiseT;
+      const rampBlock = ((tStart + n * dt * 0.5) % 2) / 2;
+      const effColor = clamp(this.color + sweep * (rampBlock - 0.5), 0, 1);
+      const fc = 250 * Math.pow(14000 / 250, effColor);
+      const alpha = 1 - Math.exp((-2 * Math.PI * fc) / this.sr);
+      const comp = Math.min(8, Math.sqrt((2 - alpha) / Math.max(alpha, 0.0005)));
       const cutHz = 5 + this.lowcut * this.lowcut * 1600;
       const cutA = 1 - Math.exp((-2 * Math.PI * cutHz) / this.sr);
       let sl = this.noiseLpL;
       let sr = this.noiseLpR;
       let cl = this.noiseCutL;
       let cr = this.noiseCutR;
-      let t = this.noiseT;
-      for (let i = 0; i < n; i++) {
-        t += dt;
-        if (t > 8) t -= 8;
-        // Balayage : montée progressive de la couleur sur 2 s
-        const ramp = (t % 2) / 2;
-        const effColor = clamp(baseColor + sweep * (ramp - 0.5), 0, 1);
-        const fc = 250 * Math.pow(14000 / 250, effColor);
-        const alpha = 1 - Math.exp((-2 * Math.PI * fc) / this.sr);
-        const comp = Math.min(8, Math.sqrt((2 - alpha) / Math.max(alpha, 0.0005)));
-        const common = Math.random() * 2 - 1;
-        const nl = common * (1 - width) + (Math.random() * 2 - 1) * width;
-        const nr = common * (1 - width) + (Math.random() * 2 - 1) * width;
-        sl += alpha * (nl - sl);
-        sr += alpha * (nr - sr);
-        // Coupe-bas (soustraction d'un passe-bas)
-        cl += cutA * (sl - cl);
-        cr += cutA * (sr - cr);
-        outL[i] = (sl - cl) * comp * 0.32;
-        outR[i] = (sr - cr) * comp * 0.32;
+      if (width >= 0.999) {
+        for (let i = 0; i < n; i++) {
+          const nl = Math.random() * 2 - 1;
+          const nr = Math.random() * 2 - 1;
+          sl += alpha * (nl - sl);
+          sr += alpha * (nr - sr);
+          cl += cutA * (sl - cl);
+          cr += cutA * (sr - cr);
+          outL[i] = (sl - cl) * comp * 0.32;
+          outR[i] = (sr - cr) * comp * 0.32;
+        }
+      } else if (width <= 0.001) {
+        for (let i = 0; i < n; i++) {
+          const n0 = Math.random() * 2 - 1;
+          sl += alpha * (n0 - sl);
+          cl += cutA * (sl - cl);
+          const v = (sl - cl) * comp * 0.32;
+          outL[i] = v;
+          outR[i] = v;
+        }
+        sr = sl;
+        cr = cl;
+      } else {
+        const w = width;
+        const iw = 1 - width;
+        for (let i = 0; i < n; i++) {
+          const common = Math.random() * 2 - 1;
+          const nl = common * iw + (Math.random() * 2 - 1) * w;
+          const nr = common * iw + (Math.random() * 2 - 1) * w;
+          sl += alpha * (nl - sl);
+          sr += alpha * (nr - sr);
+          cl += cutA * (sl - cl);
+          cr += cutA * (sr - cr);
+          outL[i] = (sl - cl) * comp * 0.32;
+          outR[i] = (sr - cr) * comp * 0.32;
+        }
       }
       this.noiseLpL = sl;
       this.noiseLpR = sr;
       this.noiseCutL = cl;
       this.noiseCutR = cr;
-      this.noiseT = t;
+      this.noiseT = (tStart + n * dt) % 8;
       return true;
     }
 

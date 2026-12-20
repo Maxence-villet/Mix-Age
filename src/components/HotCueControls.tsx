@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { HOT_CUE_COLORS } from '../types';
 import type { DeckId } from '../types';
@@ -8,14 +8,14 @@ import { formatTime } from '../utils/format';
 /**
  * 8 hot cues colorés : appui = définir / rappeler, appui long (600 ms) ou clic droit = effacer.
  */
-export function HotCueControls({ deckId }: { deckId: DeckId }) {
-  const deck = useAppStore((s) => s.decks[deckId]);
+export const HotCueControls = memo(function HotCueControls({ deckId }: { deckId: DeckId }) {
+  const hotCues = useAppStore((s) => s.decks[deckId].hotCues);
+  const hasTrack = useAppStore((s) => !!s.decks[deckId].trackId);
   const hotCueTap = useAppStore((s) => s.hotCueTap);
   const hotCueClear = useAppStore((s) => s.hotCueClear);
   const hotCueClearAll = useAppStore((s) => s.hotCueClearAll);
   const timersRef = useRef<Record<number, number>>({});
   const longRef = useRef<Record<number, boolean>>({});
-  const hasTrack = !!deck.trackId;
 
   const down = (idx: number) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!hasTrack) return;
@@ -56,7 +56,7 @@ export function HotCueControls({ deckId }: { deckId: DeckId }) {
     longRef.current[idx] = false;
   };
 
-  const anySet = deck.hotCues.some((v) => v != null);
+  const anySet = hotCues.some((v) => v != null);
 
   return (
     <div className="hotcues">
@@ -73,7 +73,7 @@ export function HotCueControls({ deckId }: { deckId: DeckId }) {
         </button>
       </div>
       <div className="hotcue-grid">
-        {deck.hotCues.map((t, idx) => (
+        {hotCues.map((t, idx) => (
           <button
             key={idx}
             type="button"
@@ -101,4 +101,4 @@ export function HotCueControls({ deckId }: { deckId: DeckId }) {
       </div>
     </div>
   );
-}
+});
