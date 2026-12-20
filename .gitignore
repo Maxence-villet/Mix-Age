@@ -1,0 +1,46 @@
+# Dépendances
+node_modules/
+.pnp
+.pnp.js
+
+# Builds et caches
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+
+# Tests : fixtures audio générées et captures d'écran
+tests/fixtures/
+tests/screenshots/
+test-results/
+playwright-report/
+coverage/
+
+# Déploiement GitHub Pages (cache local)
+.gh-pages-cache/
+node_modules/.cache/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+bun-debug.log*
+
+# Variables d'environnement et secrets locaux
+.env
+.env.*
+!.env.example
+
+# Éditeurs et systèmes
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.zed/
+.idea/
+*.swp
+*.swo
+*~
