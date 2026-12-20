@@ -1,0 +1,32 @@
+{
+  "name": "mixage-dj-console",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "dev:https": "vite --host --mode https",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "test:worklets": "bun tests/worklets.test.mjs",
+    "test:e2e": "bun tests/make-fixtures.mjs && node tests/e2e.mjs",
+    "test:prod": "bun run build && node tests/smoke-prod.mjs",
+    "deploy": "bun run build && gh-pages -d dist --nojekyll -t -m \"Deploy GitHub Pages\""
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-basic-ssl": "^2.0.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "gh-pages": "^6.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
