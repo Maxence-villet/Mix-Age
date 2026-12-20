@@ -53,7 +53,7 @@ export const PitchControls = memo(function PitchControls({ deckId }: { deckId: D
   const bendUp = (dir: -1 | 1) => () => pitchBend(deckId, dir, false);
 
   return (
-    <div className="pitch-panel">
+    <div className="pitch-panel" data-guide={`pitch-${deckId}`}>
       <div className="pitch-main">
         <div className="pitch-fader-wrap">
           <div className="section-label">PITCH</div>
@@ -91,6 +91,7 @@ export const PitchControls = memo(function PitchControls({ deckId }: { deckId: D
             type="button"
             className={`btn mt-btn ${masterTempo ? 'active' : ''}`}
             onClick={() => toggleMasterTempo(deckId)}
+            data-guide={`master-tempo-${deckId}`}
             title="MASTER TEMPO : modifie la vitesse sans modifier la hauteur (WSOLA). Désactivé, le pitch change avec la vitesse."
           >
             MASTER TEMPO
@@ -123,7 +124,7 @@ export const PitchControls = memo(function PitchControls({ deckId }: { deckId: D
         </div>
       </div>
 
-      <div className="bpm-edit-row">
+      <div className="bpm-edit-row" data-guide={`bpm-${deckId}`}>
         <span className="bpm-edit-label">BPM ORIG.</span>
         {editingBpm ? (
           <input

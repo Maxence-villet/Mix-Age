@@ -11,7 +11,7 @@ export const Crossfader = memo(function Crossfader() {
   const cutCrossfader = useAppStore((s) => s.cutCrossfader);
 
   return (
-    <div className="crossfader-panel">
+    <div className="crossfader-panel" data-guide="crossfader">
       <div className="section-head">
         <span className="section-label">CROSSFADER</span>
         <Knob
@@ -32,6 +32,7 @@ export const Crossfader = memo(function Crossfader() {
           type="button"
           className={`cut-btn cut-a ${crossfader <= 0.01 ? 'active' : ''}`}
           onClick={() => cutCrossfader('A')}
+          data-guide="cut-a"
           title="Cut rapide : renvoie tout sur le deck A"
         >
           CUT A
@@ -54,6 +55,7 @@ export const Crossfader = memo(function Crossfader() {
           type="button"
           className={`cut-btn cut-b ${crossfader >= 0.99 ? 'active' : ''}`}
           onClick={() => cutCrossfader('B')}
+          data-guide="cut-b"
           title="Cut rapide : renvoie tout sur le deck B"
         >
           CUT B

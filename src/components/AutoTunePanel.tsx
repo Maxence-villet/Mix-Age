@@ -211,7 +211,7 @@ function AutoTuneDeck({ deckId }: { deckId: DeckId }) {
 
 export function AutoTunePanel() {
   return (
-    <section className="autotune-panel">
+    <section className="autotune-panel" data-guide="autotune">
       <div className="autotune-intro">
         <div className="section-label">AUTO-TUNE · CORRECTION DE HAUTEUR EN TEMPS RÉEL</div>
         <p>

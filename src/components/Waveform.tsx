@@ -384,7 +384,7 @@ function WaveformImpl({ deckId }: { deckId: DeckId }) {
   };
 
   return (
-    <div className="wave-wrap" ref={wrapRef}>
+    <div className="wave-wrap" ref={wrapRef} data-guide={`waveform-${deckId}`}>
       <canvas
         ref={canvasRef}
         className="wave-canvas"

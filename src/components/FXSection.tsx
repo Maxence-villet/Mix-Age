@@ -142,7 +142,7 @@ function FxPanel({ deckId }: { deckId: DeckId }) {
   const specs = buildKnobSpecs(deckId, fxSelected, st);
 
   return (
-    <div className={`fx-panel fx-panel-${deckId}`} data-deck={deckId}>
+    <div className={`fx-panel fx-panel-${deckId}`} data-deck={deckId} data-guide={`fx-panel-${deckId}`}>
       <div className="fx-panel-head">
         <span className="fx-panel-deck">{deckId}</span>
         <span className="fx-panel-name" title={`${def.label} — ${def.description}`}>
@@ -323,6 +323,7 @@ function FxPad({ deckId, item }: { deckId: DeckId; item: PadBankItem }) {
       type="button"
       className={`fx-pad ${item.kind === 'loop' ? 'loop' : 'fx'} ${active ? 'on' : ''}`}
       aria-pressed={active}
+      data-guide={`fx-pad-${deckId}-${item.kind === 'fx' ? item.type : `loop-${item.beats}`}`}
       disabled={item.kind === 'loop' && !hasTrack}
       onPointerDown={down}
       onPointerUp={release}
@@ -365,7 +366,7 @@ export function FXSection() {
   const bank = PAD_BANKS[((padBank % PAD_BANKS.length) + PAD_BANKS.length) % PAD_BANKS.length];
 
   return (
-    <section className="fx-section" data-fx={fxSelected} data-bank={bank.id}>
+    <section className="fx-section" data-fx={fxSelected} data-bank={bank.id} data-guide="fx">
       <div className="fx-zone fx-zone-panels">
         <FxPanel deckId="A" />
         <FxPanel deckId="B" />
@@ -373,7 +374,7 @@ export function FXSection() {
 
       <FxFaderRow />
 
-      <div className="fx-bank-bar" role="group" aria-label="Banque de pads">
+      <div className="fx-bank-bar" role="group" aria-label="Banque de pads" data-guide="fx-bank">
         <button
           type="button"
           className="fx-bank-btn prev"
@@ -398,7 +399,7 @@ export function FXSection() {
         </button>
       </div>
 
-      <div className="fx-pads" aria-label={`Pads ${bank.name}`}>
+      <div className="fx-pads" aria-label={`Pads ${bank.name}`} data-guide="fx-pads">
         {(['A', 'B'] as DeckId[]).map((deckId) => (
           <div className="fx-pad-row" key={deckId} data-deck={deckId}>
             <span className="fx-pad-rowlabel" aria-hidden="true">

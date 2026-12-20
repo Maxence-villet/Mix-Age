@@ -94,7 +94,7 @@ export function BeatSyncPanel() {
   const delta = bpmA != null && bpmB != null ? bpmA - bpmB : null;
 
   return (
-    <div className="beat-sync-panel">
+    <div className="beat-sync-panel" data-guide="beatmatch">
       <div className="section-label">BEATMATCH / SYNC</div>
       <div className="bs-bpms">
         <div className="bs-bpm bs-a">

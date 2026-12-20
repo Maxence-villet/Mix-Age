@@ -184,7 +184,7 @@ export function TrackQueue() {
   };
 
   return (
-    <div className="track-queue">
+    <div className="track-queue" data-guide="queue">
       <audio
         ref={audioRef}
         hidden

@@ -59,7 +59,7 @@ export const HotCueControls = memo(function HotCueControls({ deckId }: { deckId:
   const anySet = hotCues.some((v) => v != null);
 
   return (
-    <div className="hotcues">
+    <div className="hotcues" data-guide={`hotcues-${deckId}`}>
       <div className="section-head">
         <span className="section-label">HOT CUES</span>
         <button

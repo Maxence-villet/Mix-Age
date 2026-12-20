@@ -30,7 +30,7 @@ export const LoopControls = memo(function LoopControls({ deckId }: { deckId: Dec
   const currentBeats = loop?.beats ?? (active ? clamp(loopLen / beatDur, 0.0625, 32) : 1);
 
   return (
-    <div className="loop-section">
+    <div className="loop-section" data-guide={`loop-${deckId}`}>
       <div className="section-head">
         <span className="section-label">LOOP</span>
         <button

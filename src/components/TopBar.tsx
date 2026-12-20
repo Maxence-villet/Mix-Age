@@ -4,7 +4,7 @@ import { MasterOutput } from './MasterOutput';
 
 const ACCEPT = 'audio/*,video/mp4,.mp3,.wav,.aac,.m4a,.ogg,.oga,.opus,.flac,.webm,.aiff,.aif';
 
-export function TopBar() {
+export function TopBar({ guideOpen, onToggleGuide }: { guideOpen: boolean; onToggleGuide: () => void }) {
   const initAudio = useAppStore((s) => s.initAudio);
   const audioReady = useAppStore((s) => s.ui.audioReady);
   const engineError = useAppStore((s) => s.ui.engineError);
@@ -42,6 +42,18 @@ export function TopBar() {
             e.currentTarget.value = '';
           }}
         />
+        <button
+          type="button"
+          className={`btn top-btn guide-top${guideOpen ? ' active' : ''}`}
+          onClick={onToggleGuide}
+          title="Didacticiel / Guides : ouvrir le didacticiel interactif (optionnel)"
+          aria-expanded={guideOpen}
+          aria-controls="tutorial-panel"
+          data-guide="guide-open"
+        >
+          <span className="guide-btn-long">DIDACTICIEL</span>
+          <span className="guide-btn-short">GUIDE</span>
+        </button>
         <button type="button" className="btn top-btn import-top" onClick={() => inputRef.current?.click()} title="Importer des morceaux">
           ＋ IMPORTER
         </button>

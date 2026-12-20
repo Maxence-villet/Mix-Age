@@ -125,6 +125,7 @@ const TransportControls = memo(function TransportControls({ deckId }: { deckId: 
           className={`transport-btn play ${playing ? 'active' : ''}`}
           disabled={!ready}
           onClick={() => toggleDeckPlay(deckId)}
+          data-guide={`play-${deckId}`}
           title="Lecture / Pause"
         >
           <span className="transport-icon">{playing ? '❚❚' : '▶'}</span>
@@ -134,6 +135,7 @@ const TransportControls = memo(function TransportControls({ deckId }: { deckId: 
           type="button"
           className="transport-btn cue"
           disabled={!ready}
+          data-guide={`cue-${deckId}`}
           onPointerDown={(e) => {
             e.preventDefault();
             try {
@@ -174,8 +176,8 @@ const ChannelStrip = memo(function ChannelStrip({ deckId }: { deckId: DeckId }) 
   const toggleCue = useAppStore((s) => s.toggleCue);
   const accent = DECK_COLORS[deckId];
   return (
-    <div className="channel-strip">
-      <div className="channel-fader-wrap">
+    <div className="channel-strip" data-guide={`channel-${deckId}`}>
+      <div className="channel-fader-wrap" data-guide={`volume-${deckId}`}>
         <div className="section-label">VOLUME</div>
         <Fader
           value={volume}
@@ -194,6 +196,7 @@ const ChannelStrip = memo(function ChannelStrip({ deckId }: { deckId: DeckId }) 
         type="button"
         className={`cue-btn ${cueOn ? 'active' : ''}`}
         onClick={() => toggleCue(deckId)}
+        data-guide={`pfl-${deckId}`}
         title="Pré-écoute PFL : envoie ce deck au bus casque (avant le fader de voie)"
       >
         CUE
@@ -210,7 +213,7 @@ const DeckFxStrip = memo(function DeckFxStrip({ deckId }: { deckId: DeckId }) {
   const selectFx = useAppStore((s) => s.selectFx);
   const activeFx = FX_DEFS.filter((def) => fx[def.type].enabled);
   return (
-    <div className="deck-fx-strip">
+    <div className="deck-fx-strip" data-guide={`fx-strip-${deckId}`}>
       <span className="deck-fx-label">FX ACTIFS</span>
       {activeFx.length === 0 && !autoTuneOn && !masterTempo && (
         <span className="deck-fx-none">aucun</span>
@@ -248,6 +251,7 @@ export function Deck({ deckId }: { deckId: DeckId }) {
     <section
       className={`deck deck-${deckId} ${track ? '' : 'deck-empty'} ${loading ? 'deck-loading' : ''}`}
       style={{ ['--deck-accent' as string]: accent }}
+      data-guide={`deck-${deckId}`}
     >
       <header className="deck-head">
         <div className="deck-badge">{deckId}</div>
@@ -280,6 +284,7 @@ export function Deck({ deckId }: { deckId: DeckId }) {
           type="button"
           className={`btn sync-btn ${sync ? 'active' : ''}`}
           onClick={() => toggleSync(deckId)}
+          data-guide={`sync-${deckId}`}
           disabled={!track || loading}
           title="SYNC : aligne le tempo et la phase de ce deck sur l'autre deck"
         >

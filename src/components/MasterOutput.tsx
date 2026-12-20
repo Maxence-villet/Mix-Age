@@ -36,7 +36,7 @@ export const MasterOutput = memo(function MasterOutput({ compact = false }: { co
 
   if (compact) {
     return (
-      <div className="master-output compact">
+      <div className="master-output compact" data-guide="master-top">
         <LevelMeter getLevels={() => getEngine().getMasterLevels()} orientation="horizontal" width={104} height={14} segments={18} />
         <span className="master-db" ref={dbRef}>
           -∞ dB
@@ -55,7 +55,7 @@ export const MasterOutput = memo(function MasterOutput({ compact = false }: { co
   }
 
   return (
-    <div className="master-output">
+    <div className="master-output" data-guide="master">
       <div className="section-label">MASTER</div>
       <div className="master-body">
         <div className="master-meter-wrap">

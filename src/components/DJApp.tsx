@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useAppStore } from '../state/store';
 import { useIsMobile } from '../hooks';
 import { FX_DEFS } from '../fx/fxDefs';
@@ -11,6 +11,7 @@ import { TrackQueue } from './TrackQueue';
 import { FXSection } from './FXSection';
 import { AutoTunePanel } from './AutoTunePanel';
 import { HelpPanel } from './HelpPanel';
+import { TutorialGuide } from './TutorialGuide';
 
 const MOBILE_TABS: Array<{ id: MobileTab; label: string; sub: string; accent?: string }> = [
   { id: 'A', label: 'DECK A', sub: 'PLATINE', accent: '#2f7bff' },
@@ -50,6 +51,7 @@ function Toasts() {
  * sur ordinateur ; navigation par onglets sur smartphone.
  */
 export function DJApp() {
+  const [guideOpen, setGuideOpen] = useState(false);
   const isMobile = useIsMobile(1023);
   const mobileTab = useAppStore((s) => s.ui.mobileTab);
   const dockTab = useAppStore((s) => s.ui.dockTab);
@@ -84,7 +86,7 @@ export function DJApp() {
 
   return (
     <div className="app">
-      <TopBar />
+      <TopBar guideOpen={guideOpen} onToggleGuide={() => setGuideOpen((v) => !v)} />
 
       {engineError && (
         <div className="engine-banner" role="alert">
@@ -137,6 +139,7 @@ export function DJApp() {
                 className={`mnav-btn ${mobileTab === t.id ? 'active' : ''}`}
                 style={{ ['--tab-accent' as string]: t.accent ?? '#2f7bff' }}
                 onClick={() => useAppStore.getState().setMobileTab(t.id)}
+                data-guide={`tab-${t.id}`}
               >
                 <span className="mnav-label">{t.label}</span>
                 <span className="mnav-sub">{t.sub}</span>
@@ -163,6 +166,7 @@ export function DJApp() {
                   aria-selected={dockTab === t.id}
                   className={`dock-tab ${dockTab === t.id ? 'active' : ''}`}
                   onClick={() => useAppStore.getState().setDockTab(t.id)}
+                  data-guide={`dock-${t.id}`}
                 >
                   {t.label}
                   {t.id === 'queue' && trackCount > 0 && <span className="dock-badge">{trackCount}</span>}
@@ -198,6 +202,7 @@ export function DJApp() {
       )}
 
       <Toasts />
+      <TutorialGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

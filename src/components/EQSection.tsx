@@ -21,7 +21,7 @@ export const EQSection = memo(function EQSection({ deckId }: { deckId: DeckId })
   const setGain = useAppStore((s) => s.setGain);
 
   return (
-    <div className="eq-section">
+    <div className="eq-section" data-guide={`eq-${deckId}`}>
       <div className="eq-knobs">
         {BANDS.map((b) => (
           <div key={b.band} className="eq-band">
@@ -42,6 +42,7 @@ export const EQSection = memo(function EQSection({ deckId }: { deckId: DeckId })
               type="button"
               className={`kill-btn ${kills[b.band] ? 'active' : ''}`}
               onClick={() => toggleKill(deckId, b.band)}
+              data-guide={`kill-${b.band}-${deckId}`}
               title={`KILL ${b.label} : coupe totalement la bande`}
             >
               KILL

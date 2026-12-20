@@ -50,7 +50,7 @@ export const Mixer = memo(function Mixer() {
   const setCrossfader = useAppStore((s) => s.setCrossfader);
 
   return (
-    <section className="mixer panel">
+    <section className="mixer panel" data-guide="mixer">
       <div className="mixer-head">
         <span className="mixer-title">MIXER</span>
         <span className="mixer-sub">TABLE DE MIXAGE CENTRALE</span>
@@ -63,7 +63,7 @@ export const Mixer = memo(function Mixer() {
         <div className="mixer-block master-block">
           <MasterOutput />
         </div>
-        <div className="mixer-block cue-block">
+        <div className="mixer-block cue-block" data-guide="cue">
           <div className="section-label">CASQUE / PRÉ-ÉCOUTE</div>
           <div className="cue-knobs">
             <Knob

@@ -20,6 +20,7 @@ export function TrackLoader() {
   return (
     <div
       className={`track-loader ${dragging ? 'dragging' : ''}`}
+      data-guide="loader"
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -48,7 +49,7 @@ export function TrackLoader() {
           MP3 · WAV · AAC · M4A · OGG · FLAC — sélection multiple depuis le téléphone ou l'ordinateur
         </div>
       </div>
-      <button type="button" className="btn import-btn" onClick={() => inputRef.current?.click()}>
+      <button type="button" className="btn import-btn" onClick={() => inputRef.current?.click()} data-guide="import">
         ＋ IMPORTER DES MORCEAUX
       </button>
       {analyzing > 0 && (

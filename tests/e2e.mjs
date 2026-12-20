@@ -732,6 +732,149 @@ try {
   check('rechargement : file vide, decks vides, réglages par défaut', afterReload.tracks === 0 && afterReload.a === null && afterReload.b === null && afterReload.master.crossfader === 0.5 && afterReload.master.volume === 0.8 && !afterReload.fx && !afterReload.at && !afterReload.loadedA);
   check('rechargement : aucun stockage navigateur utilisé', afterReload.ls === 0 && afterReload.ss === 0, `localStorage=${afterReload.ls} sessionStorage=${afterReload.ss}`);
 
+  // --- Didacticiel interactif opt-in (fallback local quand song/ absent) ---
+  console.log('\n=== DIDACTICIEL INTERACTIF (desktop) ===');
+  check('didacticiel : masqué par défaut', (await page.locator('.tutorial-panel').count()) === 0);
+  await page.route('**/song/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'audio/mpeg', body: Buffer.alloc(0) }),
+  );
+  await page.locator('input[type=file]').first().setInputFiles([
+    path.join(FIX, 'track-a-128bpm.wav'),
+    path.join(FIX, 'track-b-132bpm.wav'),
+  ]);
+  await page.waitForFunction(
+    () => {
+      const s = window.__mixage.store.getState();
+      return s.tracks.length === 2 && s.tracks.every((t) => t.status === 'ready');
+    },
+    null,
+    { timeout: 60000 },
+  );
+  await page.locator('.guide-top').click();
+  await page.waitForSelector('.tutorial-panel');
+  const tutModes = await page.locator('.tutorial-mode').count();
+  const tutWarning = (await page.locator('.tutorial-warning').textContent()) ?? '';
+  const tutLabels = (await page.locator('.tutorial-mode-label').allTextContents()).join('|');
+  check(
+    'didacticiel : 3 parcours + avertissement pédagogique',
+    tutModes === 3 && tutLabels.includes('30 S') && tutLabels.includes('COMPLET') && tutLabels.includes('KOREAN') && tutWarning.includes('thème vocal'),
+    tutLabels,
+  );
+  const clickStepDemo = async () => {
+    await page.locator('.tutorial-demo-btn').first().click();
+    await sleep(160);
+    await page.waitForFunction(
+      () => {
+        const b = document.querySelector('.tutorial-demo-btn');
+        const c = document.querySelector('.tutorial-criterion');
+        return (
+          !!b &&
+          !b.textContent?.includes('DÉMO…') &&
+          !b.textContent?.includes('DÉMO EN COURS') &&
+          c?.getAttribute('data-valid') === '1'
+        );
+      },
+      null,
+      { timeout: 60000 },
+    );
+  };
+  await clickStepDemo();
+  await page.waitForSelector('.tutorial-spot');
+  const tutQuick = await page.evaluate(() => {
+    const s = window.__mixage.store.getState();
+    const overlay = document.querySelector('.tutorial-overlay');
+    return {
+      valid: document.querySelector('.tutorial-criterion')?.getAttribute('data-valid'),
+      a: s.tracks.find((t) => t.id === s.decks.A.trackId)?.name ?? '',
+      b: s.tracks.find((t) => t.id === s.decks.B.trackId)?.name ?? '',
+      spots: document.querySelectorAll('.tutorial-spot').length,
+      overlayPE: overlay ? getComputedStyle(overlay).pointerEvents : '',
+    };
+  });
+  check(
+    'didacticiel : démo étape 1 + fallback fichiers locaux + spotlight non bloquant',
+    tutQuick.valid === '1' && tutQuick.a.includes('track-a') && tutQuick.b.includes('track-b') && tutQuick.spots > 0 && tutQuick.overlayPE === 'none',
+    JSON.stringify(tutQuick),
+  );
+  // Parcours 30 s : les 6 étapes puis la démo finale de ce qui a été appris
+  let quickValidSteps = 1;
+  for (let i = 1; i < 6; i++) {
+    await page.locator('.tutorial-actions .btn').last().click();
+    await sleep(250);
+    await clickStepDemo();
+    quickValidSteps++;
+  }
+  await page.locator('.tutorial-actions .btn').last().click();
+  await sleep(250);
+  const quickDone = await page.locator('.tutorial-complete').count();
+  const quickDemoBtn = page.locator('.tutorial-final-demo');
+  check('didacticiel 30 s : 6 étapes validées + écran de fin', quickValidSteps === 6 && quickDone === 1 && (await quickDemoBtn.count()) === 1);
+  await quickDemoBtn.click();
+  await sleep(200);
+  await page.waitForFunction(
+    () => {
+      const b = document.querySelector('.tutorial-final-demo');
+      return !!b && !b.textContent?.includes('DÉMO EN COURS');
+    },
+    null,
+    { timeout: 30000 },
+  );
+  const quickFinal = await page.evaluate(() => {
+    const s = window.__mixage.store.getState();
+    return {
+      done: !!document.querySelector('.tutorial-demo-done'),
+      cut: s.decks.A.hotCues[0],
+      xf: s.master.crossfader,
+      fxOn: Object.values(s.decks.A.fx).some((f) => f.enabled) || Object.values(s.decks.B.fx).some((f) => f.enabled),
+      playing: s.decks.A.playing || s.decks.B.playing,
+    };
+  });
+  check(
+    'didacticiel 30 s : démo finale jouée (bascule dans 0–30 s, FX coupés)',
+    quickFinal.done && quickFinal.cut != null && quickFinal.cut > 0 && quickFinal.cut <= 30.1 && quickFinal.xf >= 0.85 && !quickFinal.fxOn && !quickFinal.playing,
+    JSON.stringify(quickFinal),
+  );
+  await page.locator('.tutorial-mode').nth(1).click();
+  await sleep(250);
+  const fullTitle = (await page.locator('.tutorial-step-title').textContent()) ?? '';
+  check('didacticiel : bascule vers le parcours complet (7 étapes)', fullTitle.toUpperCase().includes('BALISER') && (await page.locator('.tutorial-segment').count()) === 7);
+  await clickStepDemo();
+  const tutFull = await page.evaluate(() => {
+    const s = window.__mixage.store.getState();
+    return {
+      valid: document.querySelector('.tutorial-criterion')?.getAttribute('data-valid'),
+      hotA: s.decks.A.hotCues.filter((v) => v != null).length,
+      hotB: s.decks.B.hotCues.filter((v) => v != null).length,
+    };
+  });
+  check('didacticiel : démo complète pose les hot cues sur A et B', tutFull.valid === '1' && tutFull.hotA >= 1 && tutFull.hotB >= 1, JSON.stringify(tutFull));
+  await page.locator('.tutorial-mode').nth(2).click();
+  await sleep(300);
+  const thirdTitle = (await page.locator('.tutorial-step-title').textContent()) ?? '';
+  const thirdWarning = (await page.locator('.tutorial-warning').textContent()) ?? '';
+  check(
+    'didacticiel : 3e parcours Pirate Drop → Korean (6 étapes)',
+    thirdTitle.toUpperCase().includes('PIRATE') && (await page.locator('.tutorial-segment').count()) === 6 && thirdWarning.includes('Pirate Drop') && thirdWarning.includes('Korean'),
+    thirdTitle,
+  );
+  await clickStepDemo();
+  const tutThird = await page.evaluate(() => {
+    const s = window.__mixage.store.getState();
+    return {
+      valid: document.querySelector('.tutorial-criterion')?.getAttribute('data-valid'),
+      a: s.tracks.find((t) => t.id === s.decks.A.trackId)?.name ?? '',
+      b: s.tracks.find((t) => t.id === s.decks.B.trackId)?.name ?? '',
+    };
+  });
+  check('didacticiel : démo Pirate/Korean avec fallback local', tutThird.valid === '1' && tutThird.a.includes('track-a') && tutThird.b.includes('track-b'), JSON.stringify(tutThird));
+  await page.locator('.tutorial-head-actions .tutorial-icon-btn').first().click();
+  check('didacticiel : mode réduit', await page.locator('.tutorial-panel.collapsed').count() === 1);
+  await page.locator('.tutorial-collapsed-bar .chip').click();
+  check('didacticiel : mode déplié', await page.locator('.tutorial-panel.collapsed').count() === 0);
+  await page.locator('.tutorial-head-actions .tutorial-icon-btn').last().click();
+  check('didacticiel : fermeture', (await page.locator('.tutorial-panel').count()) === 0);
+  await page.screenshot({ path: path.join(SHOTS, 'desktop-guide.png'), fullPage: false }).catch(() => {});
+
   await desktopCtx.close();
 
   // --- Scénario visuel complet (capture pour revue) ---
@@ -914,6 +1057,43 @@ try {
   const mobDeckB = await mob.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('mobile : deck B sans débordement', mobDeckB <= 1, `overflow=${mobDeckB}`);
   await mob.screenshot({ path: path.join(SHOTS, 'mobile-deck-b.png'), fullPage: true });
+
+  // --- Didacticiel interactif sur mobile (panneau au-dessus de la nav, sans débordement) ---
+  await mob.locator('.guide-top').click();
+  await mob.waitForSelector('.tutorial-panel');
+  await sleep(250);
+  await mob.locator('.tutorial-demo-btn').click();
+  await mob.waitForFunction(
+    () => {
+      const b = document.querySelector('.tutorial-demo-btn');
+      const c = document.querySelector('.tutorial-criterion');
+      return !!b && !b.textContent?.includes('DÉMO…') && c?.getAttribute('data-valid') === '1';
+    },
+    null,
+    { timeout: 30000 },
+  );
+  await sleep(250);
+  const mobGuide = await mob.evaluate(() => {
+    const panel = document.querySelector('.tutorial-panel')?.getBoundingClientRect();
+    const nav = document.querySelector('.mobile-nav')?.getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      modes: document.querySelectorAll('.tutorial-mode').length,
+      spots: document.querySelectorAll('.tutorial-spot').length,
+      valid: document.querySelector('.tutorial-criterion')?.getAttribute('data-valid'),
+      panelAboveNav: panel && nav ? panel.bottom <= nav.top + 1 : false,
+    };
+  });
+  check(
+    'mobile : didacticiel sans débordement, au-dessus de la nav, validation OK',
+    mobGuide.overflow <= 1 && mobGuide.modes === 3 && mobGuide.spots > 0 && mobGuide.valid === '1' && mobGuide.panelAboveNav,
+    JSON.stringify(mobGuide),
+  );
+  await mob.locator('.tutorial-head-actions .tutorial-icon-btn').first().click();
+  const mobGuideCollapsed = await mob.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check('mobile : didacticiel réduit sans débordement', mobGuideCollapsed <= 1, `overflow=${mobGuideCollapsed}`);
+  await mob.locator('.tutorial-head-actions .tutorial-icon-btn').last().click();
+  check('mobile : fermeture du didacticiel', (await mob.locator('.tutorial-panel').count()) === 0);
   await mobCtx.close();
 
   console.log('\n=== ERREURS CONSOLE / PAGE ===');

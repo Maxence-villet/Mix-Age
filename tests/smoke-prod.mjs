@@ -59,8 +59,22 @@ try {
     banner: !!document.querySelector('.engine-banner'),
     title: document.title,
   }));
-  ok = state.playing && state.audioOn && !state.banner && state.elapsed !== '00:00.0' && errors.length === 0;
-  console.log('Prod state:', JSON.stringify(state));
+  await page.locator('.guide-top').click();
+  await page.waitForSelector('.tutorial-panel', { timeout: 5000 });
+  const guide = await page.evaluate(() => ({
+    modes: document.querySelectorAll('.tutorial-mode').length,
+    warning: document.querySelector('.tutorial-warning')?.textContent ?? '',
+    hiddenBefore: false,
+  }));
+  ok =
+    state.playing &&
+    state.audioOn &&
+    !state.banner &&
+    state.elapsed !== '00:00.0' &&
+    guide.modes === 3 &&
+    guide.warning.includes('thème vocal') &&
+    errors.length === 0;
+  console.log('Prod state:', JSON.stringify({ ...state, guideModes: guide.modes }));
   console.log(ok ? 'OK  build de production fonctionnel (worklets chargés, lecture en cours)' : 'FAIL build de production');
   if (errors.length) console.log(errors.join('\n'));
 } catch (e) {

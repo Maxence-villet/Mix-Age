@@ -126,6 +126,30 @@ ECHO, DELAY, REVERB, FLANGER, PHASER, CHORUS, BEAT REPEAT, ROLL, LOOP ROLL, TRAN
   changement de vitesse) ; affichage note détectée, écart en cents, note cible, correction appliquée.
 - Activable indépendamment sur A et B, avec fondu anti-clic à l'activation/désactivation.
 
+### Didacticiel interactif (opt-in)
+- **Masqué par défaut** : s'ouvre via le bouton **DIDACTICIEL / GUIDE** de la barre supérieure (aucune persistance).
+- **Trois parcours guidés** :
+  - *30 S* : transformer les 30 premières secondes (0–30 s) de la version Standard en version Aurora
+    (repérage du point de bascule dans la fenêtre 0–30 s, calage, coupe/swap court avec FX bref) ;
+  - *COMPLET* : transformer toute la musique Standard en version Aurora (intro/montée, break, préparation
+    EQ + FX, drop swap / echo-out, gestion des niveaux, déroulé jusqu'à l'outro d'Aurora) ;
+  - *PIRATE → KOREAN* : transition propre entre `Pirate Drop.mp3` et `Korean.mp3` (niveaux, tempos +
+    MASTER TEMPO, repérage sortie/entrée, fondu avec échange de basses, sortie propre).
+- **Démo finale après chaque tutoriel** : l'écran de fin propose « ▶ DÉMO : … » pour écouter automatiquement
+  la transition apprise (extrait scripté autour du point de bascule, FX et niveaux appliqués).
+- **Critères de validation en direct** sur l'état réel des decks (morceaux chargés, hot cue posé,
+  tempos alignés, crossfader, FX, niveaux) ; bouton **Démo / Auto-apply** à chaque étape pour appliquer
+  les repères suggérés et écouter un aperçu.
+- **Spotlight non bloquant** : voile sombre découpé autour des seuls contrôles utiles (`pointer-events: none`),
+  le reste de la table reste manipulable ; panneau réductible, au-dessus de la navigation mobile.
+- **Repères suggérés** calés sur la grille de mesures (presets pour les versions de référence, sinon
+  fractions proportionnelles du morceau).
+- **Gestion audio tolérante** : tente de charger `public/song/mirai_soundworks-rave-sakura-408921.mp3`
+  et `…-aurora-mix-409208.mp3` ; si un fichier manque, bascule sur les morceaux chargés sur A/B ou
+  importés localement (**＋ FICHIERS LOCAUX**), avec message explicite.
+- **Avertissement pédagogique** intégré : versions proches au même thème vocal → privilégier repérage
+  sur temps fort, coupe/swap court, EQ et FX bref plutôt qu'un fondu linéaire long.
+
 ### Design & ergonomie
 - Interface ultra-minimaliste dark inspirée des plugins audio / kits de percussions DAW : palette **charcoal-black mat**
   (`#0b0c0e`, `#121316`, `#17191d…`), **bordures hairline 1 px**, **accent unique bleu électrique `#2f7bff`** réservé aux
@@ -156,17 +180,22 @@ src/
     decodeCache.ts            cache mémoire borné des buffers décodés (2 entrées mobile / 4 desktop)
   fx/fxDefs.ts                définition des 13 effets (4 paramètres p1..p4) et des 3 banques de pads (PAD_BANKS)
   state/store.ts              état Zustand + actions (aucune persistance)
+  tutorial/
+    assets.ts                 paires de référence (Sakura, Pirate/Korean), détection des fichiers locaux
+    actions.ts                chargement/fallback, repères suggérés, démos auto-apply
+    defs.ts                   trois parcours + critères de validation + démos finales
+    types.ts                  types du didacticiel
   components/                 DJApp, TopBar, Deck, Waveform, JogWheel, Mixer, Crossfader,
                               EQSection, FXSection, LoopControls, HotCueControls, PitchControls,
                               TrackQueue, TrackLoader, AutoTunePanel, MasterOutput, BeatSyncPanel,
-                              Knob, Fader, LevelMeter, HelpPanel
+                              Knob, Fader, LevelMeter, HelpPanel, TutorialGuide, TutorialSpotlight
 public/worklets/
   deck-source-processor.js    lecture, pitch, scratch, boucle sans clic, Master Tempo WSOLA
   auto-tune-processor.js      YIN + pitch-shifting granulaire
   fx-processor.js             beat repeat / roll / loop roll, trans, noise
 tests/
   worklets.test.mjs           tests DSP Node (34 vérifications)
-  e2e.mjs                     tests d'intégration Chrome headless (91 vérifications + captures)
+  e2e.mjs                     tests d'intégration Chrome headless (106 vérifications + captures)
   make-fixtures.mjs           génération des WAV de test
 ```
 
@@ -240,7 +269,7 @@ qui est placé dans un cache mémoire borné (`decodeCache.ts`) puis consommé u
 ```powershell
 bun run typecheck       # TypeScript strict, aucune erreur
 bun run test:worklets   # 34 tests DSP Node (worklets)
-bun run test:e2e        # 91 tests navigateur Chrome headless + captures d'écran
+bun run test:e2e        # 106 tests navigateur Chrome headless + captures d'écran
 bun run build           # tsc + build Vite de production
 ```
 
@@ -256,8 +285,17 @@ Couverture vérifiée automatiquement :
   mesurée ×1,08), Master Tempo, auto-loop 2 temps (confinement + rebouclage), ×2, IN/OUT, hot cues
   (pose, rappel, appui long, effacement), jog wheel (scratch), FX (panneaux 2×6 knobs, banque 0→1, pad Beat Repeat,
   toggle, knob glissé, fader lié, pad LOOP 2 réel, bruit audible en sortie master puis silence, 13 effets activables),
-  PANIC, RESET, rechargement (état vierge + stockages navigateur vides), mobile 412×915 (6,83\" : 5 onglets, aucun
-  débordement horizontal, pads ≥ 44 px, jog 248 px, lecture réelle, pad ECHO tactile), aucune erreur console/page.
+  PANIC, RESET, rechargement (état vierge + stockages navigateur vides), mobile 412×915 (6,83" : 5 onglets, aucun
+  débordement horizontal, pads ≥ 44 px, jog 248 px, lecture réelle, pad ECHO tactile),
+  didacticiel opt-in (masqué par défaut, 3 parcours dont Pirate Drop → Korean, avertissement, démos avec
+  fallback local, spotlight non bloquant, hot cues posés, 6 étapes du parcours 30 s validées + démo finale
+  jouée, mode réduit/fermé, panneau mobile au-dessus de la nav sans débordement),
+  aucune erreur console/page.
+
+> Pour que les démos « versions de référence » fonctionnent en ligne, les MP3 de `public/song/`
+> (`mirai_soundworks-rave-sakura-408921.mp3`, `…-aurora-mix-409208.mp3`, `Pirate Drop.mp3`, `Korean.mp3`)
+> doivent être présents dans le dépôt (ils sont copiés dans `dist/` par Vite). Sinon le didacticiel utilise
+> automatiquement les morceaux importés/chargés par l'utilisateur.
 
 ---
 

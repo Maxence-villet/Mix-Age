@@ -99,6 +99,10 @@ export interface AppState {
   hotCueTap: (deckId: DeckId, index: number) => void;
   hotCueClear: (deckId: DeckId, index: number) => void;
   hotCueClearAll: (deckId: DeckId) => void;
+  /** Place un hot cue à un instant précis (sans déplacer la lecture). */
+  placeHotCueAt: (deckId: DeckId, index: number, sec: number) => void;
+  /** Place le point CUE du deck à un instant précis. */
+  setDeckCuePoint: (deckId: DeckId, sec: number) => void;
 
   // --- FX ---
   selectFx: (type: FxType) => void;
@@ -1116,6 +1120,31 @@ export const useAppStore = create<AppState>()((set, get) => {
       const s = get();
       const deck = s.decks[deckId];
       set({ decks: { ...s.decks, [deckId]: { ...deck, hotCues: Array(8).fill(null) } } });
+    },
+
+    placeHotCueAt: (deckId, index, sec) => {
+      const s = get();
+      const deck = s.decks[deckId];
+      if (!deck.trackId || index < 0 || index > 7) return;
+      const track = getTrackFrom(s, deck.trackId);
+      const dur = getDeckDuration(deckId) || track?.duration || 0;
+      if (dur <= 0.05) return;
+      const hot = deck.hotCues.slice();
+      hot[index] = clamp(sec, 0, Math.max(0, dur - 0.05));
+      set({ decks: { ...s.decks, [deckId]: { ...deck, hotCues: hot } } });
+    },
+
+    setDeckCuePoint: (deckId, sec) => {
+      const s = get();
+      const deck = s.decks[deckId];
+      if (!deck.trackId) return;
+      const track = getTrackFrom(s, deck.trackId);
+      const dur = getDeckDuration(deckId) || track?.duration || 0;
+      if (dur <= 0.05) return;
+      const t = clamp(sec, 0, dur);
+      set({ decks: { ...s.decks, [deckId]: { ...deck, cuePoint: t } } });
+      const c = safeDeck(deckId);
+      if (c) c.setCuePoint(t);
     },
 
     // -----------------------------------------------------------------------
