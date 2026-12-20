@@ -37,6 +37,8 @@ export interface TutorialDemoContext {
   pairId: TutorialPairId;
   setFlag: (key: TutorialFlagKey, value?: boolean) => void;
   wait: (ms: number) => Promise<void>;
+  /** Permet d'interrompre une démo finale longue (bouton Arrêter, fermeture du guide…). */
+  signal: AbortSignal;
 }
 
 export interface TutorialStepView {

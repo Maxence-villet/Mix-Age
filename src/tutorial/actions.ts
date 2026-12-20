@@ -17,6 +17,80 @@ const getState = () => useAppStore.getState();
 
 export const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+function abortError(): DOMException {
+  return new DOMException('Démo arrêtée.', 'AbortError');
+}
+
+export function isAbortError(e: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' && e instanceof DOMException && e.name === 'AbortError') ||
+    (e instanceof Error && e.name === 'AbortError')
+  );
+}
+
+export function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, Math.max(0, ms));
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Arrêt immédiat d'une démo (le nettoyage fin de la démo restaure ensuite EQ/filtres). */
+export function stopTutorialPlayback(): void {
+  const st = () => getState();
+  st().pauseDeck('A');
+  st().pauseDeck('B');
+  disableAllFx('A');
+  disableAllFx('B');
+}
+
+async function waitUntilElapsed(startMs: number, seconds: number, ctx: TutorialDemoContext): Promise<void> {
+  const target = startMs + seconds * 1000;
+  for (;;) {
+    if (ctx.signal.aborted) throw abortError();
+    const remaining = target - performance.now();
+    if (remaining <= 5) return;
+    await ctx.wait(Math.min(200, remaining));
+  }
+}
+
+async function waitForDeckEnd(deckId: DeckId, ctx: TutorialDemoContext, maxMs: number): Promise<void> {
+  const started = performance.now();
+  while (performance.now() - started < maxMs) {
+    if (ctx.signal.aborted) throw abortError();
+    if (!getState().decks[deckId].playing) return;
+    await ctx.wait(200);
+  }
+}
+
+/** Fondu progressif lissé (courbe S) : évite les sauts brutaux de crossfader. */
+async function smoothCrossfade(
+  ctx: TutorialDemoContext,
+  opts: { from: number; to: number; ms: number; steps?: number; onStep?: (eased: number, raw: number) => void },
+): Promise<void> {
+  const steps = opts.steps ?? 36;
+  for (let i = 1; i <= steps; i++) {
+    await ctx.wait(opts.ms / steps);
+    if (ctx.signal.aborted) throw abortError();
+    const raw = i / steps;
+    const eased = raw * raw * (3 - 2 * raw);
+    opts.onStep?.(eased, raw);
+  }
+  getState().setCrossfader(opts.to);
+  opts.onStep?.(1, 1);
+}
+
 function isReady(track: TrackItem | null | undefined): track is TrackItem {
   return !!track && track.status === 'ready';
 }
@@ -545,7 +619,7 @@ export async function demoCompareFinal(ctx: TutorialDemoContext): Promise<void> 
   st().setCrossfader(1);
 }
 
-/** Parcours 1 : démo finale de la transformation des 30 premières secondes. */
+/** Parcours 1 : démo finale — joue réellement les 30 premières secondes (0–30 s). */
 export async function demoFinalQuick(ctx: TutorialDemoContext): Promise<void> {
   await ensureAudioReady();
   const res = await ensureTutorialPair(ctx.pairId);
@@ -554,42 +628,64 @@ export async function demoFinalQuick(ctx: TutorialDemoContext): Promise<void> {
   ensureTempoAlignment();
   normalizeMix(0.74);
 
-  const cut = getQuickCutTime('A');
+  const trackA = st().tracks.find((t) => t.id === st().decks.A.trackId);
+  const trackB = st().tracks.find((t) => t.id === st().decks.B.trackId);
+  const windowSec = Math.max(1, Math.min(30, trackA?.duration ?? 30, trackB?.duration ?? 30));
+  const cutRaw = getQuickCutTime('A');
+  const cut = Math.min(cutRaw, Math.max(0.5, windowSec - 0.5));
   st().placeHotCueAt('A', 0, cut);
   st().placeHotCueAt('B', 0, cut);
-  const pre = Math.max(0, cut - 1.4);
+
+  const oldCurve = st().master.curve;
+  st().setCrossfaderCurve(0.05);
   st().setCrossfader(0);
-  st().seekDeck('A', pre);
-  st().seekDeck('B', pre);
+  st().seekDeck('A', 0);
+  st().seekDeck('B', 0);
 
   st().selectFx('echo');
   st().setPadBank(0);
-  st().updateDeckFx('A', { intensity: 0.55, level: 0.75 }, 'echo');
+  st().updateDeckFx('A', { intensity: 0.45, level: 0.72 }, 'echo');
 
+  const t0 = performance.now();
   st().playDeck('A');
-  ctx.setFlag('aStarted');
-  ctx.setFlag('heardA');
-  ctx.setFlag('crossfaderLeft');
-  await ctx.wait(1250);
-
+  // Aurora démarre en silence depuis 0 s : au moment de la bascule elle est exactement au même instant.
   st().playDeck('B');
+  ctx.setFlag('aStarted');
   ctx.setFlag('bStarted');
+  ctx.setFlag('heardA');
   ctx.setFlag('heardB');
-  st().setFxEnabledForDeck('A', 'echo', true);
-  ctx.setFlag('fxTriggered');
-  await ctx.wait(120);
-  st().setCrossfader(0.5);
-  await ctx.wait(90);
-  st().setCrossfader(1);
-  ctx.setFlag('crossfaderRight');
-  st().pauseDeck('A');
-  await ctx.wait(650);
-  st().setFxEnabledForDeck('A', 'echo', false);
-  await ctx.wait(350);
-  st().pauseDeck('B');
-  st().seekDeck('A', cut);
-  st().seekDeck('B', cut);
-  st().setCrossfader(1);
+  ctx.setFlag('crossfaderLeft');
+
+  try {
+    await waitUntilElapsed(t0, Math.max(0, cut - 0.35), ctx);
+    st().setFxEnabledForDeck('A', 'echo', true);
+    ctx.setFlag('fxTriggered');
+    await waitUntilElapsed(t0, cut, ctx);
+    await smoothCrossfade(ctx, {
+      from: 0,
+      to: 1,
+      ms: 420,
+      steps: 24,
+      onStep: (e) => st().setCrossfader(e),
+    });
+    ctx.setFlag('crossfaderRight');
+    st().pauseDeck('A');
+    await waitUntilElapsed(t0, Math.min(windowSec, cut + 0.8), ctx);
+    st().setFxEnabledForDeck('A', 'echo', false);
+    await waitUntilElapsed(t0, windowSec, ctx);
+  } finally {
+    st().pauseDeck('A');
+    st().pauseDeck('B');
+    disableAllFx('A');
+    disableAllFx('B');
+    st().setCrossfaderCurve(oldCurve);
+  }
+
+  if (!ctx.signal.aborted) {
+    st().seekDeck('A', cut);
+    st().seekDeck('B', cut);
+    st().setCrossfader(1);
+  }
 }
 
 export async function demoFullMarkers(ctx: TutorialDemoContext): Promise<void> {
@@ -749,7 +845,7 @@ export async function demoFullOutro(ctx: TutorialDemoContext): Promise<void> {
   st().setCrossfader(1);
 }
 
-/** Parcours 2 : démo finale de la transformation complète vers Aurora. */
+/** Parcours 2 : démo finale — joue tout le morceau, de Standard jusqu'à la fin d'Aurora. */
 export async function demoFinalFull(ctx: TutorialDemoContext): Promise<void> {
   await ensureAudioReady();
   const res = await ensureTutorialPair(ctx.pairId);
@@ -760,46 +856,78 @@ export async function demoFinalFull(ctx: TutorialDemoContext): Promise<void> {
   applySuggestedHotCues('A', { setCue: false });
   applySuggestedHotCues('B', { setCue: false });
 
+  const trackB = st().tracks.find((t) => t.id === st().decks.B.trackId);
   const aPos = getFullBasculeTime('A');
   const bPos = getFullBasculeTime('B');
-  const preA = Math.max(0, aPos - 1.5);
-  const preB = Math.max(0, bPos - 1.5);
-  st().setCrossfader(0);
-  st().seekDeck('A', preA);
-  st().seekDeck('B', preB);
+  const fadeMs = 2400;
+  const fadeSec = fadeMs / 1000;
+  const startBAt = Math.max(0, aPos - fadeSec);
+  const bStartPos = Math.max(0, bPos - fadeSec);
+  const remainingB = Math.max(1, (trackB?.duration ?? bPos + 30) - bStartPos);
+  const oldCurve = st().master.curve;
+  const oldFilterB = st().decks.B.filter;
 
+  st().setCrossfaderCurve(0.05);
+  st().setCrossfader(0);
+  st().seekDeck('A', 0);
   st().selectFx('echo');
   st().setPadBank(0);
-  st().updateDeckFx('A', { intensity: 0.5, level: 0.7 }, 'echo');
-  st().setEqBand('A', 'low', -0.5);
+  st().updateDeckFx('A', { intensity: 0.45, level: 0.72 }, 'echo');
 
+  const t0 = performance.now();
   st().playDeck('A');
   ctx.setFlag('aStarted');
   ctx.setFlag('heardA');
   ctx.setFlag('crossfaderLeft');
-  await ctx.wait(1200);
 
-  st().playDeck('B');
-  ctx.setFlag('bStarted');
-  ctx.setFlag('heardB');
-  st().setFxEnabledForDeck('A', 'echo', true);
-  ctx.setFlag('fxTriggered');
-  await ctx.wait(100);
-  for (const v of [0.33, 0.66, 1]) {
-    st().setCrossfader(v);
-    await ctx.wait(120);
+  try {
+    // Toute l'intro/montée de Standard est réellement jouée.
+    await waitUntilElapsed(t0, startBAt, ctx);
+    st().seekDeck('B', bStartPos);
+    st().setFilter('B', 0.35);
+    st().playDeck('B');
+    ctx.setFlag('bStarted');
+    ctx.setFlag('heardB');
+
+    await waitUntilElapsed(t0, aPos, ctx);
+    st().setFxEnabledForDeck('A', 'echo', true);
+    ctx.setFlag('fxTriggered');
+    await smoothCrossfade(ctx, {
+      from: 0,
+      to: 1,
+      ms: fadeMs,
+      steps: 36,
+      onStep: (eased, raw) => {
+        st().setCrossfader(eased);
+        st().setEqBand('A', 'low', -0.55 * Math.min(1, raw * 1.15));
+        st().setFilter('B', Math.max(0, 0.35 * (1 - Math.min(1, raw * 1.2))));
+      },
+    });
+    ctx.setFlag('crossfaderRight');
+    st().pauseDeck('A');
+    st().setFilter('B', 0);
+
+    await ctx.wait(1300);
+    st().setFxEnabledForDeck('A', 'echo', false);
+    st().setEqBand('A', 'low', 0);
+
+    // Aurora continue jusqu'à la fin réelle du morceau.
+    await waitForDeckEnd('B', ctx, remainingB * 1000 + 8000);
+  } finally {
+    st().pauseDeck('A');
+    st().pauseDeck('B');
+    disableAllFx('A');
+    disableAllFx('B');
+    st().setEqBand('A', 'low', 0);
+    st().setFilter('B', oldFilterB);
+    st().setCrossfaderCurve(oldCurve);
   }
-  ctx.setFlag('crossfaderRight');
 
-  st().pauseDeck('A');
-  await ctx.wait(550);
-  st().setFxEnabledForDeck('A', 'echo', false);
-  st().setEqBand('A', 'low', 0);
-  await ctx.wait(350);
-  st().pauseDeck('B');
-  st().seekDeck('A', aPos);
-  st().seekDeck('B', bPos);
-  st().setCrossfader(1);
+  if (!ctx.signal.aborted) {
+    st().seekDeck('A', aPos);
+    st().seekDeck('B', bPos);
+    st().setCrossfader(1);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -840,44 +968,69 @@ export async function demoThirdTransition(ctx: TutorialDemoContext): Promise<voi
 
   const out = getThirdOutTime();
   const entry = getThirdInTime();
-  const pre = Math.max(0, out - 0.5);
+  const fadeMs = 2400;
+  const fadeSec = fadeMs / 1000;
+  const pre = Math.max(0, out - fadeSec - 0.5);
+  const oldCurve = st().master.curve;
+  const oldFilterB = st().decks.B.filter;
+  st().setCrossfaderCurve(0.05);
   st().setCrossfader(0);
   st().seekDeck('A', pre);
   st().seekDeck('B', entry);
 
   st().selectFx('echo');
   st().setPadBank(0);
-  st().updateDeckFx('A', { intensity: 0.45, level: 0.7 }, 'echo');
+  st().updateDeckFx('A', { intensity: 0.5, level: 0.72 }, 'echo');
 
   st().playDeck('A');
   ctx.setFlag('aStarted');
   ctx.setFlag('heardA');
   ctx.setFlag('crossfaderLeft');
-  await ctx.wait(220);
 
-  st().playDeck('B');
-  ctx.setFlag('bStarted');
-  ctx.setFlag('heardB');
-  await ctx.wait(180);
-  st().setEqBand('A', 'low', -0.55);
-  st().setFxEnabledForDeck('A', 'echo', true);
-  ctx.setFlag('fxTriggered');
-  await ctx.wait(120);
-  for (const v of [0.35, 0.7, 1]) {
-    st().setCrossfader(v);
-    await ctx.wait(120);
+  try {
+    await ctx.wait(450);
+    st().setFilter('B', 0.4);
+    st().playDeck('B');
+    ctx.setFlag('bStarted');
+    ctx.setFlag('heardB');
+    await ctx.wait(150);
+    st().setFxEnabledForDeck('A', 'echo', true);
+    ctx.setFlag('fxTriggered');
+
+    await smoothCrossfade(ctx, {
+      from: 0,
+      to: 1,
+      ms: fadeMs,
+      steps: 32,
+      onStep: (eased, raw) => {
+        st().setCrossfader(eased);
+        st().setEqBand('A', 'low', -0.6 * Math.min(1, raw * 1.15));
+        st().setFilter('B', Math.max(0, 0.4 * (1 - Math.min(1, raw * 1.2))));
+      },
+    });
+    ctx.setFlag('crossfaderRight');
+    st().pauseDeck('A');
+    st().setFilter('B', 0);
+
+    await ctx.wait(850);
+    st().setFxEnabledForDeck('A', 'echo', false);
+    st().setEqBand('A', 'low', 0);
+    await ctx.wait(250);
+  } finally {
+    st().pauseDeck('A');
+    st().pauseDeck('B');
+    disableAllFx('A');
+    disableAllFx('B');
+    st().setFilter('B', oldFilterB);
+    st().setEqBand('A', 'low', 0);
+    st().setCrossfaderCurve(oldCurve);
   }
-  ctx.setFlag('crossfaderRight');
 
-  st().pauseDeck('A');
-  await ctx.wait(280);
-  st().setFxEnabledForDeck('A', 'echo', false);
-  st().setEqBand('A', 'low', 0);
-  await ctx.wait(250);
-  st().pauseDeck('B');
-  st().seekDeck('A', out);
-  st().seekDeck('B', entry);
-  st().setCrossfader(1);
+  if (!ctx.signal.aborted) {
+    st().seekDeck('A', out);
+    st().seekDeck('B', entry);
+    st().setCrossfader(1);
+  }
 }
 
 export async function demoThirdOutro(ctx: TutorialDemoContext): Promise<void> {
@@ -905,7 +1058,7 @@ export async function demoThirdOutro(ctx: TutorialDemoContext): Promise<void> {
   st().setCrossfader(1);
 }
 
-/** Parcours 3 : démo finale de la transition Pirate Drop → Korean. */
+/** Parcours 3 : démo finale — joue tout Pirate Drop puis Korean jusqu'à la fin, avec fondu progressif. */
 export async function demoFinalThird(ctx: TutorialDemoContext): Promise<void> {
   await ensureAudioReady();
   const res = await ensureTutorialPair(ctx.pairId);
@@ -915,43 +1068,79 @@ export async function demoFinalThird(ctx: TutorialDemoContext): Promise<void> {
   normalizeMix(0.74);
   applyThirdMarkers();
 
+  const trackB = st().tracks.find((t) => t.id === st().decks.B.trackId);
   const out = getThirdOutTime();
   const entry = getThirdInTime();
-  const pre = Math.max(0, out - 1.4);
-  st().setCrossfader(0);
-  st().seekDeck('A', pre);
-  st().seekDeck('B', entry);
+  const fadeMs = 3200;
+  const fadeSec = fadeMs / 1000;
+  const bLeadSec = 0.8;
+  const fadeStartAt = Math.max(0, out - fadeSec);
+  const startBAt = Math.max(0, fadeStartAt - bLeadSec);
+  const oldCurve = st().master.curve;
+  const oldFilterB = st().decks.B.filter;
+  const remainingB = Math.max(1, (trackB?.duration ?? entry + 60) - entry);
 
+  st().setCrossfaderCurve(0.05);
+  st().setCrossfader(0);
+  st().seekDeck('A', 0);
   st().selectFx('echo');
   st().setPadBank(0);
   st().updateDeckFx('A', { intensity: 0.5, level: 0.72 }, 'echo');
 
+  const t0 = performance.now();
   st().playDeck('A');
   ctx.setFlag('aStarted');
   ctx.setFlag('heardA');
   ctx.setFlag('crossfaderLeft');
-  await ctx.wait(1200);
 
-  st().playDeck('B');
-  ctx.setFlag('bStarted');
-  ctx.setFlag('heardB');
-  st().setEqBand('A', 'low', -0.55);
-  st().setFxEnabledForDeck('A', 'echo', true);
-  ctx.setFlag('fxTriggered');
-  await ctx.wait(100);
-  for (const v of [0.35, 0.7, 1]) {
-    st().setCrossfader(v);
-    await ctx.wait(130);
+  try {
+    // Toute la partie Pirate Drop avant la transition est réellement jouée.
+    await waitUntilElapsed(t0, startBAt, ctx);
+    st().seekDeck('B', entry);
+    st().setFilter('B', 0.45);
+    st().playDeck('B');
+    ctx.setFlag('bStarted');
+    ctx.setFlag('heardB');
+
+    await waitUntilElapsed(t0, fadeStartAt, ctx);
+    st().setFxEnabledForDeck('A', 'echo', true);
+    ctx.setFlag('fxTriggered');
+    await smoothCrossfade(ctx, {
+      from: 0,
+      to: 1,
+      ms: fadeMs,
+      steps: 40,
+      onStep: (eased, raw) => {
+        st().setCrossfader(eased);
+        st().setEqBand('A', 'low', -0.6 * Math.min(1, raw * 1.1));
+        st().setFilter('B', Math.max(0, 0.45 * (1 - Math.min(1, raw * 1.15))));
+      },
+    });
+    ctx.setFlag('crossfaderRight');
+    st().setEqBand('A', 'low', -0.6);
+    st().setFilter('B', 0);
+    st().pauseDeck('A');
+
+    // Queue d'écho sur Pirate Drop avant extinction complète.
+    await ctx.wait(1500);
+    st().setFxEnabledForDeck('A', 'echo', false);
+    st().setEqBand('A', 'low', 0);
+
+    // Korean continue jusqu'à la fin réelle du morceau.
+    await waitForDeckEnd('B', ctx, remainingB * 1000 + 8000);
+  } finally {
+    st().pauseDeck('A');
+    st().pauseDeck('B');
+    disableAllFx('A');
+    disableAllFx('B');
+    st().setFilter('B', oldFilterB);
+    st().setEqBand('A', 'low', 0);
+    st().setCrossfaderCurve(oldCurve);
   }
-  ctx.setFlag('crossfaderRight');
 
-  st().pauseDeck('A');
-  await ctx.wait(650);
-  st().setFxEnabledForDeck('A', 'echo', false);
-  st().setEqBand('A', 'low', 0);
-  await ctx.wait(400);
-  st().pauseDeck('B');
-  st().seekDeck('A', out);
-  st().seekDeck('B', entry);
-  st().setCrossfader(1);
+  if (!ctx.signal.aborted) {
+    st().seekDeck('A', out);
+    st().seekDeck('B', entry);
+    st().setCrossfader(1);
+  }
 }

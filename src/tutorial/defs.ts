@@ -351,9 +351,9 @@ const thirdSteps: TutorialStep[] = [
     id: 'tri-transition',
     title: 'Fondu propre avec échange de basses',
     instruction:
-      "Lance Korean (B), baisse LOW ou active KILL LOW sur Pirate Drop (A), puis amène le CROSSFADER vers B (ou CUT B) sur une fin de phrase. Optionnel : ECHO court sur A pour lisser la sortie.",
+      "Lance Korean (B) un peu avant la fin de phrase, règle la COURBE du crossfader sur FONDU, baisse progressivement LOW (ou KILL LOW) sur Pirate Drop (A), puis amène le CROSSFADER vers B sur plusieurs mesures (8 à 16 temps). Optionnel : ECHO court sur A pour lisser la sortie.",
     criterion: 'Crossfader sur B, Korean lancée, basses échangées (LOW/KILL) ou FX de sortie utilisé.',
-    hint: 'Pour une transition propre : un seul grave à la fois, pas de superposition de deux leads, et vérifie le VU-mètre master.',
+    hint: 'Évite CUT B pour ce morceau : privilégie un fondu progressif (courbe FONDU), un échange de basses et une queue d’écho plutôt qu’une coupe sèche.',
     targets: ['crossfader', 'cut-b', 'eq-A'],
     view: { mobileTab: 'MIX' },
     validate: ({ state, flags }) =>
@@ -389,7 +389,7 @@ const SAKURA_WARNING =
   "Les deux versions partagent le même thème vocal et des structures proches : un fondu linéaire long paraîtra vite brouillon. Privilégie un repérage sur temps fort (BAR · temps), une coupe/swap court, l'EQ (LOW/MID) et un FX bref (ECHO/REVERB).";
 
 const THIRD_WARNING =
-  "Pirate Drop et Korean n'ont ni le même tempo ni la même tonalité : calibre les BPM (SYNC/PITCH + MASTER TEMPO), échange les basses (LOW/KILL) pendant un fondu progressif ou fais une coupe nette sur un temps fort, et surveille la LED CLIP.";
+  "Pirate Drop et Korean n'ont ni le même tempo ni la même tonalité : calibre les BPM (SYNC/PITCH + MASTER TEMPO), privilégie un fondu progressif (courbe FONDU sur 8 à 16 temps) avec échange de basses (LOW/KILL) et une queue d'écho plutôt qu'une coupe sèche, et surveille la LED CLIP.";
 
 export const TUTORIAL_PATHS: TutorialPath[] = [
   {

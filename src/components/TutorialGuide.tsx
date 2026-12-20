@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useAppStore, type AppState } from '../state/store';
 import { useIsMobile } from '../hooks';
+import { getEngine } from '../audio/engine';
+import { formatTime } from '../utils/format';
 import type { DeckId } from '../types';
 import { TUTORIAL_PATHS, getTutorialPath } from '../tutorial/defs';
 import { createTutorialFlags } from '../tutorial/types';
 import type { TutorialFlagKey, TutorialFlags, TutorialPathId } from '../tutorial/types';
-import { wait } from '../tutorial/actions';
+import { isAbortError, stopTutorialPlayback, waitAbortable } from '../tutorial/actions';
 import { TutorialSpotlight } from './TutorialSpotlight';
 
 const ACCEPT = 'audio/*,video/mp4,.mp3,.wav,.aac,.m4a,.ogg,.oga,.opus,.flac,.webm,.aiff,.aif';
@@ -20,9 +22,12 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
   const [collapsed, setCollapsed] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [finalRunning, setFinalRunning] = useState(false);
   const [finalDone, setFinalDone] = useState(false);
+  const [demoPos, setDemoPos] = useState({ a: 0, b: 0 });
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const path = useMemo(() => getTutorialPath(pathId), [pathId]);
   const safeIndex = Math.min(stepIndex, path.steps.length - 1);
@@ -61,15 +66,61 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
     });
   }, [open, state]);
 
-  // Fermeture au clavier.
+  // Fermeture au clavier + arrêt propre de toute démo en cours.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        abortRef.current?.abort();
+        stopTutorialPlayback();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  // Si le composant est démonté en pleine démo, on coupe le son et les timers.
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      stopTutorialPlayback();
+    };
+  }, []);
+
+  // Fermeture via la barre supérieure : si une démo tourne, on l'interrompt
+  // sans toucher à la lecture libre de l'utilisateur.
+  const wasOpenRef = useRef(open);
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (wasOpen && !open && abortRef.current) {
+      abortRef.current.abort();
+      stopTutorialPlayback();
+    }
+  }, [open]);
+
+  // Suivi de la position de lecture pendant une démo finale longue.
+  useEffect(() => {
+    if (!(open && finalRunning && path.finalDemo)) return;
+    const read = () => {
+      try {
+        const e = getEngine();
+        if (!e.isInitialized()) return;
+        const a = e.deck('A');
+        const b = e.deck('B');
+        setDemoPos({
+          a: a.isLoaded() ? a.getPosition() : 0,
+          b: b.isLoaded() ? b.getPosition() : 0,
+        });
+      } catch {
+        /* ignore */
+      }
+    };
+    read();
+    const id = window.setInterval(read, 500);
+    return () => window.clearInterval(id);
+  }, [open, finalRunning, path]);
 
   // Bascule automatique sur le bon onglet et scroll vers le contrôle principal.
   useEffect(() => {
@@ -112,8 +163,19 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
   const validation = step.validate({ state, flags });
   const isLast = safeIndex >= path.steps.length - 1;
 
+  const stopDemo = () => {
+    abortRef.current?.abort();
+    stopTutorialPlayback();
+  };
+
+  const closeGuide = () => {
+    stopDemo();
+    onClose();
+  };
+
   const selectPath = (id: TutorialPathId) => {
     if (id === pathId) return;
+    stopDemo();
     setPathId(id);
     setStepIndex(0);
     setCompleted(false);
@@ -128,6 +190,7 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   const restart = () => {
+    stopDemo();
     setStepIndex(0);
     setCompleted(false);
     setFinalDone(false);
@@ -144,44 +207,54 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
     setStepIndex(safeIndex + 1);
   };
 
+  const makeDemoContext = (controller: AbortController) => ({
+    pairId: path.pairId,
+    signal: controller.signal,
+    setFlag: (key: TutorialFlagKey, value = true) =>
+      setFlags((prev) => (prev[key] === value ? prev : { ...prev, [key]: value })),
+    wait: (ms: number) => waitAbortable(ms, controller.signal),
+  });
+
   const runDemo = async () => {
     if (!step.demo || busy) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError(null);
     try {
-      await step.demo({
-        pairId: path.pairId,
-        setFlag: (key, value = true) =>
-          setFlags((prev) => (prev[key] === value ? prev : { ...prev, [key]: value })),
-        wait,
-      });
+      await step.demo(makeDemoContext(controller));
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg);
-      useAppStore.getState().pushToast('error', msg);
+      if (!isAbortError(e) && !controller.signal.aborted) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        useAppStore.getState().pushToast('error', msg);
+      }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
 
   const runFinalDemo = async () => {
     if (!path.finalDemo || busy) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
+    setFinalRunning(true);
     setFinalDone(false);
     setError(null);
     try {
-      await path.finalDemo({
-        pairId: path.pairId,
-        setFlag: (key, value = true) =>
-          setFlags((prev) => (prev[key] === value ? prev : { ...prev, [key]: value })),
-        wait,
-      });
-      setFinalDone(true);
+      await path.finalDemo(makeDemoContext(controller));
+      if (!controller.signal.aborted) setFinalDone(true);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg);
-      useAppStore.getState().pushToast('error', msg);
+      if (!isAbortError(e) && !controller.signal.aborted) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        useAppStore.getState().pushToast('error', msg);
+      }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setFinalRunning(false);
       setBusy(false);
     }
   };
@@ -236,7 +309,7 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
             <button
               type="button"
               className="tutorial-icon-btn"
-              onClick={onClose}
+              onClick={closeGuide}
               title="Fermer le didacticiel"
               aria-label="Fermer le didacticiel"
             >
@@ -282,11 +355,10 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
                 <div className="tutorial-complete-title">PARCOURS TERMINÉ</div>
                 <p>
                   {path.id === 'quick'
-                    ? 'Tu as transformé les 30 premières secondes (0–30 s) de Standard en version Aurora.'
+                    ? 'Tu as transformé les 30 premières secondes (0–30 s) de Standard en version Aurora. La démo rejoue maintenant les 30 premières secondes complètes avec la bascule apprise.'
                     : path.id === 'full'
-                      ? 'Tu as transformé toute la musique Standard en version Aurora.'
-                      : 'Tu as préparé une transition propre de Pirate Drop vers Korean.'}{' '}
-                  Écoute maintenant la démo de ce que tu as appris.
+                      ? 'Tu as transformé toute la musique Standard en version Aurora. La démo rejoue maintenant tout le morceau, de l’intro Standard jusqu’à la fin d’Aurora.'
+                      : 'Tu as préparé une transition douce et propre de Pirate Drop vers Korean. La démo rejoue toute la transition : Pirate Drop puis Korean jusqu’à la fin.'}
                 </p>
                 {error && (
                   <div className="tutorial-error" role="alert">
@@ -299,12 +371,25 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
                   disabled={busy || !path.finalDemo}
                   onClick={() => void runFinalDemo()}
                 >
-                  {busy
+                  {finalRunning
                     ? 'DÉMO EN COURS…'
                     : finalDone
                       ? `↻ REJOUER — ${path.finalDemoLabel ?? 'DÉMO DE CE QUE TU AS APPRIS'}`
                       : `▶ ${path.finalDemoLabel ?? 'DÉMO DE CE QUE TU AS APPRIS'}`}
                 </button>
+                {finalRunning && path.finalDemo && (
+                  <>
+                    <div className="tutorial-demo-progress">
+                      <span>LECTURE EN COURS</span>
+                      <span>
+                        A <b>{formatTime(demoPos.a)}</b> · B <b>{formatTime(demoPos.b)}</b>
+                      </span>
+                    </div>
+                    <button type="button" className="btn small tutorial-stop-demo" onClick={stopDemo}>
+                      ■ ARRÊTER LA DÉMO
+                    </button>
+                  </>
+                )}
                 {finalDone && (
                   <div className="tutorial-demo-done">
                     ✓ Démo jouée — tu peux la rejouer ou fermer le guide pour mixer librement.
@@ -314,7 +399,7 @@ export function TutorialGuide({ open, onClose }: { open: boolean; onClose: () =>
                   <button type="button" className="btn small" disabled={busy} onClick={restart}>
                     RECOMMENCER
                   </button>
-                  <button type="button" className="btn small" disabled={busy} onClick={onClose}>
+                  <button type="button" className="btn small" disabled={busy} onClick={closeGuide}>
                     FERMER LE GUIDE
                   </button>
                 </div>

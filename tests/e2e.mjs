@@ -810,14 +810,23 @@ try {
   const quickDemoBtn = page.locator('.tutorial-final-demo');
   check('didacticiel 30 s : 6 étapes validées + écran de fin', quickValidSteps === 6 && quickDone === 1 && (await quickDemoBtn.count()) === 1);
   await quickDemoBtn.click();
-  await sleep(200);
+  await sleep(400);
+  const quickLive = await page.evaluate(() => ({
+    progress: !!document.querySelector('.tutorial-demo-progress'),
+    stop: !!document.querySelector('.tutorial-stop-demo'),
+  }));
+  check(
+    'didacticiel 30 s : démo finale avec progression et bouton Arrêter',
+    quickLive.progress && quickLive.stop,
+    JSON.stringify(quickLive),
+  );
   await page.waitForFunction(
     () => {
       const b = document.querySelector('.tutorial-final-demo');
       return !!b && !b.textContent?.includes('DÉMO EN COURS');
     },
     null,
-    { timeout: 30000 },
+    { timeout: 60000 },
   );
   const quickFinal = await page.evaluate(() => {
     const s = window.__mixage.store.getState();

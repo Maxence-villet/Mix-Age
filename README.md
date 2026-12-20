@@ -133,10 +133,14 @@ ECHO, DELAY, REVERB, FLANGER, PHASER, CHORUS, BEAT REPEAT, ROLL, LOOP ROLL, TRAN
     (repérage du point de bascule dans la fenêtre 0–30 s, calage, coupe/swap court avec FX bref) ;
   - *COMPLET* : transformer toute la musique Standard en version Aurora (intro/montée, break, préparation
     EQ + FX, drop swap / echo-out, gestion des niveaux, déroulé jusqu'à l'outro d'Aurora) ;
-  - *PIRATE → KOREAN* : transition propre entre `Pirate Drop.mp3` et `Korean.mp3` (niveaux, tempos +
-    MASTER TEMPO, repérage sortie/entrée, fondu avec échange de basses, sortie propre).
-- **Démo finale après chaque tutoriel** : l'écran de fin propose « ▶ DÉMO : … » pour écouter automatiquement
-  la transition apprise (extrait scripté autour du point de bascule, FX et niveaux appliqués).
+  - *PIRATE → KOREAN* : transition douce entre `Pirate Drop.mp3` et `Korean.mp3` (niveaux, tempos +
+    MASTER TEMPO, repérage sortie/entrée, fondu progressif 3,2 s sur courbe FONDU avec échange de basses,
+    filtre passe-haut qui s'ouvre sur Korean et queue d'écho sur Pirate Drop, sortie propre).
+- **Démo finale après chaque tutoriel** : l'écran de fin propose « ▶ DÉMO : … » pour rejouer réellement
+  ce qui a été appris : les **30 premières secondes** (0–30 s) pour le parcours *30 S*, le **morceau complet**
+  de Standard jusqu'à la fin d'Aurora pour *COMPLET*, et **tout Pirate Drop puis Korean jusqu'à la fin**
+  pour *PIRATE → KOREAN*. Un compteur de position A/B et un bouton **ARRÊTER LA DÉMO** permettent de
+  suivre ou d'interrompre la lecture ; fermer le guide coupe aussi la démo en cours.
 - **Critères de validation en direct** sur l'état réel des decks (morceaux chargés, hot cue posé,
   tempos alignés, crossfader, FX, niveaux) ; bouton **Démo / Auto-apply** à chaque étape pour appliquer
   les repères suggérés et écouter un aperçu.
@@ -195,7 +199,7 @@ public/worklets/
   fx-processor.js             beat repeat / roll / loop roll, trans, noise
 tests/
   worklets.test.mjs           tests DSP Node (34 vérifications)
-  e2e.mjs                     tests d'intégration Chrome headless (106 vérifications + captures)
+  e2e.mjs                     tests d'intégration Chrome headless (107 vérifications + captures)
   make-fixtures.mjs           génération des WAV de test
 ```
 
@@ -269,7 +273,7 @@ qui est placé dans un cache mémoire borné (`decodeCache.ts`) puis consommé u
 ```powershell
 bun run typecheck       # TypeScript strict, aucune erreur
 bun run test:worklets   # 34 tests DSP Node (worklets)
-bun run test:e2e        # 106 tests navigateur Chrome headless + captures d'écran
+bun run test:e2e        # 107 tests navigateur Chrome headless + captures d'écran
 bun run build           # tsc + build Vite de production
 ```
 
@@ -289,7 +293,7 @@ Couverture vérifiée automatiquement :
   débordement horizontal, pads ≥ 44 px, jog 248 px, lecture réelle, pad ECHO tactile),
   didacticiel opt-in (masqué par défaut, 3 parcours dont Pirate Drop → Korean, avertissement, démos avec
   fallback local, spotlight non bloquant, hot cues posés, 6 étapes du parcours 30 s validées + démo finale
-  jouée, mode réduit/fermé, panneau mobile au-dessus de la nav sans débordement),
+  complète avec progression et bouton Arrêter, mode réduit/fermé, panneau mobile au-dessus de la nav sans débordement),
   aucune erreur console/page.
 
 > Pour que les démos « versions de référence » fonctionnent en ligne, les MP3 de `public/song/`
